@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Upload, Search, FileText, File, Image, Archive, Download, Trash2, Eye, FolderOpen, Loader2, Tag } from "lucide-react";
+import { useCurrentUser } from "@/lib/useCurrentUser";
 
 const categories = ["Todas", "Sin categoría", "Evaluaciones", "Protocolos", "Guías", "Actividades", "Formularios", "Factura / Boleta", "Historia clínica externa", "Consentimientos"];
 const UPLOAD_CATEGORIES = ["Sin categoría", "Evaluaciones", "Protocolos", "Guías", "Actividades", "Formularios", "Factura / Boleta", "Historia clínica externa", "Consentimientos"];
@@ -17,6 +18,7 @@ interface Doc {
   type: string;
   url: string;
   specialties: string[];
+  createdBy: string;
 }
 
 const fileIcons: Record<string, { icon: typeof FileText; color: string; bg: string }> = {
@@ -44,6 +46,10 @@ export default function BibliotecaPage() {
   const [uploadSpecialties, setUploadSpecialties] = useState<string[]>([]);
   const [espFilter, setEspFilter] = useState("");
   const esAdminCentro = centerRole === "administradora" && catalogo.length > 0;
+  // La Administradora parte viendo lo suyo; puede abrir todo el Centro o una terapeuta
+  const { email: currentUserEmail } = useCurrentUser();
+  const [ownerFilter, setOwnerFilter] = useState("all");
+  const [therapists, setTherapists] = useState<{ email: string; name: string }[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchDocuments = useCallback(async () => {
@@ -61,6 +67,10 @@ export default function BibliotecaPage() {
     fetch("/api/center").then((r) => r.json()).then((d) => {
       if (d?.role) setCenterRole(d.role);
       if (Array.isArray(d?.center?.specialties)) setCatalogo(d.center.specialties);
+      if (d?.role === "administradora") {
+        setOwnerFilter("mine");
+        fetch("/api/center/therapists").then((r) => r.json()).then((t) => setTherapists(Array.isArray(t) ? t : [])).catch(() => {});
+      }
     }).catch(() => {});
     fetch("/api/patients")
       .then((r) => r.json())
@@ -147,7 +157,8 @@ export default function BibliotecaPage() {
       patientFilter === "" ||
       (patientFilter === "sin" ? d.patientId === null : d.patientId === Number(patientFilter));
     const matchEsp = espFilter === "" || (d.specialties ?? []).includes(espFilter);
-    return matchCat && matchSearch && matchPatient && matchEsp;
+    const matchOwner = ownerFilter === "all" || (ownerFilter === "mine" ? d.createdBy === currentUserEmail : d.createdBy === ownerFilter);
+    return matchCat && matchSearch && matchPatient && matchEsp && matchOwner;
   });
 
   return (
@@ -223,6 +234,13 @@ export default function BibliotecaPage() {
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all"
           />
         </div>
+        {centerRole === "administradora" && (
+          <select value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)} className="w-full sm:w-48 border border-violet-200 rounded-xl px-3 py-2.5 text-sm text-violet-700 font-semibold bg-violet-50 focus:outline-none focus:ring-2 focus:ring-violet-500/30 transition-all">
+            <option value="mine">Mis documentos</option>
+            <option value="all">Todo el Centro</option>
+            {therapists.filter((t) => t.email !== currentUserEmail).map((t) => <option key={t.email} value={t.email}>De {t.name}</option>)}
+          </select>
+        )}
         {catalogo.length > 0 && (
           <select value={espFilter} onChange={(e) => setEspFilter(e.target.value)} className="w-full sm:w-48 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all">
             <option value="">Todas las especialidades</option>

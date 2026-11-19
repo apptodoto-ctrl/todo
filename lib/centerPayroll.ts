@@ -39,9 +39,13 @@ export async function payrollFor(centerId: string, month: string): Promise<Thera
     select: { patientId: true, value: true, createdBy: true },
   });
 
+  // Si la registró la Administradora (o alguien ajeno al equipo), cuenta para la terapeuta a cargo del paciente
+  const terapeutas = new Set(members.map((m) => m.userEmail));
+  const dueñaDe = (s: { patientId: number; createdBy: string }) =>
+    s.createdBy && terapeutas.has(s.createdBy) ? s.createdBy : terapeutaDe.get(s.patientId);
+
   return members.map((m) => {
-    // La sesión cuenta para quien la atendió; si no consta, para la terapeuta a cargo
-    const suyas = sessions.filter((s) => (s.createdBy || terapeutaDe.get(s.patientId)) === m.userEmail);
+    const suyas = sessions.filter((s) => dueñaDe(s) === m.userEmail);
     const generated = suyas.reduce(
       (acc, s) => acc + (s.value !== null && s.value !== undefined ? s.value : valorDe.get(s.patientId) ?? 0),
       0

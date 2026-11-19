@@ -383,7 +383,13 @@ export default function FacturacionPage() {
                       : "sueldo fijo"}
                   </p>
                 </div>
-                <p className="text-sm font-bold text-emerald-600 shrink-0">{money(t.owed, payroll.currency)}</p>
+                {payroll.isAdmin && t.payValue === 0 ? (
+                  <button onClick={() => router.push("/dashboard/equipo")} className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg hover:bg-amber-100 shrink-0" title="Sin porcentaje ni monto definido: se calcula en 0">
+                    Definir pago
+                  </button>
+                ) : (
+                  <p className="text-sm font-bold text-emerald-600 shrink-0">{money(t.owed, payroll.currency)}</p>
+                )}
               </div>
             ))}
           </div>

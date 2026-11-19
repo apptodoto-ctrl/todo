@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, FileText, Trash2, Pencil, Archive, Copy, GripVertical, X, Sparkles, Printer, UserPlus, Send, FileSignature, Eye, EyeOff } from "lucide-react";
+import { Plus, FileText, Trash2, Pencil, Archive, Copy, GripVertical, X, Sparkles, Printer, UserPlus, Send, FileSignature, Eye, EyeOff, Share2 } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import { FIELD_TYPE_LABELS, needsOptions, type FieldType, type FormSection } from "@/lib/formTemplates";
 import { CONSENT_KINDS } from "@/lib/consents";
@@ -21,6 +21,10 @@ interface Template {
   origin: string;
   archived: boolean;
   usos: number;
+  assignedTo: string[];
+  specialties: string[];
+  ownerName: string;
+  mine: boolean;
 }
 
 const inputCls =
@@ -48,6 +52,29 @@ export default function PlantillasPage() {
 
   // Documentos que la familia lee y acepta en línea
   const [consents, setConsents] = useState<ConsentTemplate[]>([]);
+  // Centro: la Administradora comparte plantillas con terapeutas o especialidades
+  const [centerRole, setCenterRole] = useState("individual");
+  const [members, setMembers] = useState<{ email: string; name: string; role: string; specialties: string[] }[]>([]);
+  const [catalogo, setCatalogo] = useState<string[]>([]);
+  const [sharing, setSharing] = useState<Template | null>(null);
+
+  useEffect(() => {
+    fetch("/api/center").then((r) => r.json()).then((d) => {
+      if (d?.role) setCenterRole(d.role);
+      if (Array.isArray(d?.center?.specialties)) setCatalogo(d.center.specialties);
+      if (d?.role === "administradora") {
+        fetch("/api/center/members").then((r) => r.json()).then((m) => setMembers(Array.isArray(m) ? m : [])).catch(() => {});
+      }
+    }).catch(() => {});
+  }, []);
+
+  const guardarCompartir = async (t: Template, assignedTo: string[], specialties: string[]) => {
+    setTemplates((prev) => prev.map((x) => (x.id === t.id ? { ...x, assignedTo, specialties } : x)));
+    setSharing((prev) => (prev && prev.id === t.id ? { ...prev, assignedTo, specialties } : prev));
+    await fetch(`/api/forms/templates/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignedTo, specialties }) });
+  };
+  const nombreDe = (email: string) => members.find((m) => m.email === email)?.name || email;
+  const esAdmin = centerRole === "administradora";
   const [editingConsent, setEditingConsent] = useState<ConsentTemplate | null>(null);
   const [savingConsent, setSavingConsent] = useState(false);
 
@@ -238,6 +265,10 @@ export default function PlantillasPage() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="font-bold text-slate-800 text-sm">{t.name}</p>
                   {t.origin === "todo" && <span className="text-[10px] font-bold uppercase tracking-wide text-violet-600 bg-violet-50 px-2 py-0.5 rounded">Plantilla TOdo</span>}
+                  {esAdmin && t.ownerName && <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">{t.mine ? "Mía" : `De ${t.ownerName}`}</span>}
+                  {!esAdmin && !t.mine && <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded">Compartida por el Centro</span>}
+                  {(t.assignedTo ?? []).map((e) => <span key={e} className="text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded">{nombreDe(e)}</span>)}
+                  {(t.specialties ?? []).map((e) => <span key={e} className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-100 px-1.5 py-0.5 rounded">{e}</span>)}
                   {t.archived && <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 bg-slate-100 px-2 py-0.5 rounded">Archivada</span>}
                 </div>
                 {t.description && <p className="text-xs text-slate-500 mt-0.5">{t.description}</p>}
@@ -249,9 +280,16 @@ export default function PlantillasPage() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2 mt-3">
-              <button onClick={() => { setError(""); setEditing(t); }} className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-200 px-2.5 py-1 rounded-lg hover:bg-violet-100 transition-colors">
-                <Pencil className="w-3 h-3" /> Editar
-              </button>
+              {(t.mine || esAdmin) && (
+                <button onClick={() => { setError(""); setEditing(t); }} className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-200 px-2.5 py-1 rounded-lg hover:bg-violet-100 transition-colors">
+                  <Pencil className="w-3 h-3" /> Editar
+                </button>
+              )}
+              {esAdmin && !t.archived && (
+                <button onClick={() => setSharing(t)} className="flex items-center gap-1.5 text-xs font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-lg hover:bg-teal-100 transition-colors">
+                  <Share2 className="w-3 h-3" /> Compartir
+                </button>
+              )}
               {!t.archived && (
                 <>
                   <button onClick={() => abrirPicker({ mode: "llenar", template: t })} className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 bg-white border border-violet-200 px-2.5 py-1 rounded-lg hover:bg-violet-50 transition-colors">
@@ -262,12 +300,16 @@ export default function PlantillasPage() {
                   </button>
                 </>
               )}
-              <button onClick={() => archivar(t)} className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors">
-                <Archive className="w-3 h-3" /> {t.archived ? "Reactivar" : "Archivar"}
-              </button>
-              <button onClick={() => borrar(t)} className="flex items-center gap-1.5 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg hover:bg-rose-100 transition-colors ml-auto">
-                <Trash2 className="w-3 h-3" /> Borrar
-              </button>
+              {(t.mine || esAdmin) && (
+                <>
+                  <button onClick={() => archivar(t)} className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors">
+                    <Archive className="w-3 h-3" /> {t.archived ? "Reactivar" : "Archivar"}
+                  </button>
+                  <button onClick={() => borrar(t)} className="flex items-center gap-1.5 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg hover:bg-rose-100 transition-colors ml-auto">
+                    <Trash2 className="w-3 h-3" /> Borrar
+                  </button>
+                </>
+              )}
             </div>
           </motion.div>
         ))}
@@ -319,6 +361,49 @@ export default function PlantillasPage() {
           </div>
         )}
       </motion.div>
+
+      <Modal open={!!sharing} onClose={() => setSharing(null)} title={`Compartir «${sharing?.name ?? ""}»`}
+        footer={<button onClick={() => setSharing(null)} className="w-full bg-gradient-to-r from-violet-500 to-purple-600 text-white font-semibold py-3 rounded-xl transition-all">Listo</button>}>
+        {sharing && (
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-700 mb-1.5">Con estas terapeutas</p>
+              {members.filter((m) => m.role !== "administradora").length === 0 ? (
+                <p className="text-xs text-slate-400">Aún no hay terapeutas en el equipo.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {members.filter((m) => m.role !== "administradora").map((m) => {
+                    const on = (sharing.assignedTo ?? []).includes(m.email);
+                    return (
+                      <label key={m.email} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                        <input type="checkbox" checked={on} onChange={() => guardarCompartir(sharing, on ? sharing.assignedTo.filter((x) => x !== m.email) : [...(sharing.assignedTo ?? []), m.email], sharing.specialties ?? [])} className="accent-violet-600" />
+                        {m.name || m.email}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {catalogo.length > 0 && (
+              <div>
+                <p className="text-sm font-semibold text-slate-700 mb-1.5">O con toda una especialidad</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {catalogo.map((t) => {
+                    const on = (sharing.specialties ?? []).includes(t);
+                    return (
+                      <button key={t} onClick={() => guardarCompartir(sharing, sharing.assignedTo ?? [], on ? sharing.specialties.filter((x) => x !== t) : [...(sharing.specialties ?? []), t])}
+                        className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${on ? "bg-teal-600 border-teal-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-teal-300"}`}>
+                        {t}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <p className="text-[11px] text-slate-500 bg-slate-50 rounded-xl px-3 py-2.5">Las terapeutas con acceso ven la plantilla y la llenan para sus usuarios; solo tú la editas.</p>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={!!picker}

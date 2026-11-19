@@ -55,6 +55,7 @@ interface Pipeline {
   id: string;
   name: string;
   columns: Column[];
+  createdBy?: string;
 }
 
 const PALETTE = [
@@ -344,6 +345,26 @@ export default function PipelinePage() {
   const [showPipelineModal, setShowPipelineModal] = useState(false);
   const [newPipelineName, setNewPipelineName] = useState("");
   const [confirmDeletePipelineId, setConfirmDeletePipelineId] = useState<string | null>(null);
+  // En un Centro, la Administradora ve los pipelines de todo el equipo y los filtra por terapeuta o especialidad
+  const [centerRole, setCenterRole] = useState("individual");
+  const [members, setMembers] = useState<{ email: string; name: string; specialties: string[]; role: string }[]>([]);
+  const [pipeFilter, setPipeFilter] = useState("");
+
+  useEffect(() => {
+    fetch("/api/center").then((r) => r.json()).then((d) => {
+      if (d?.role) setCenterRole(d.role);
+      if (d?.role === "administradora") {
+        fetch("/api/center/members").then((r) => r.json()).then((m) => setMembers(Array.isArray(m) ? m : [])).catch(() => {});
+      }
+    }).catch(() => {});
+  }, []);
+
+  const renamePipeline = async (pip: Pipeline) => {
+    const name = prompt("Nuevo nombre del pipeline", pip.name);
+    if (!name || !name.trim() || name.trim() === pip.name) return;
+    const res = await fetch(`/api/pipelines/${pip.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() }) });
+    if (res.ok) setPipelines((prev) => prev.map((x) => (x.id === pip.id ? { ...x, name: name.trim() } : x)));
+  };
   const [showPipelineDropdown, setShowPipelineDropdown] = useState(false);
   const [pipelinePatients, setPipelinePatients] = useState<{ id: number; name: string; age: number; diagnosis: string }[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -416,6 +437,14 @@ export default function PipelinePage() {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
+  const nombreDe = (email?: string) => members.find((m) => m.email === email)?.name || email || "";
+  const pipelinesVisibles = pipelines.filter((pip) => {
+    if (!pipeFilter) return true;
+    if (pipeFilter.startsWith("t:")) return pip.createdBy === pipeFilter.slice(2);
+    const tag = pipeFilter.slice(2);
+    return members.some((m) => m.email === pip.createdBy && m.specialties.includes(tag));
+  });
+  const especialidades = Array.from(new Set(members.flatMap((m) => m.specialties))).sort();
   const activePipeline = pipelines.find((p) => p.id === activePipelineId) ?? null;
   const columns = activePipeline?.columns.slice().sort((a, b) => a.order - b.order) ?? [];
 
@@ -759,6 +788,32 @@ export default function PipelinePage() {
             />
           </div>
 
+          {centerRole === "administradora" && members.length > 1 && (
+            <select
+              value={pipeFilter}
+              onChange={(e) => {
+                const v = e.target.value; setPipeFilter(v);
+                const primero = pipelines.find((pip) => {
+                  if (!v) return true;
+                  if (v.startsWith("t:")) return pip.createdBy === v.slice(2);
+                  return members.some((m) => m.email === pip.createdBy && m.specialties.includes(v.slice(2)));
+                });
+                if (primero) setActivePipelineId(primero.id);
+              }}
+              className="px-3 py-2.5 bg-white border border-violet-200 rounded-xl text-sm font-semibold text-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500/30 shadow-sm"
+            >
+              <option value="">Todo el Centro</option>
+              <optgroup label="Por terapeuta">
+                {members.map((m) => <option key={m.email} value={`t:${m.email}`}>{m.name || m.email}{m.email === currentUserEmail ? " (yo)" : ""}</option>)}
+              </optgroup>
+              {especialidades.length > 0 && (
+                <optgroup label="Por especialidad">
+                  {especialidades.map((t) => <option key={t} value={`e:${t}`}>{t}</option>)}
+                </optgroup>
+              )}
+            </select>
+          )}
+
           {/* Pipeline selector */}
           <div className="relative" ref={dropdownRef}>
             <button
@@ -778,7 +833,8 @@ export default function PipelinePage() {
                   className="absolute top-full mt-2 left-0 bg-white border border-slate-200 rounded-2xl shadow-2xl shadow-slate-200/60 z-20 min-w-[220px] overflow-hidden"
                 >
                   <div className="p-2 space-y-0.5">
-                    {pipelines.map((pip) => (
+                    {pipelinesVisibles.length === 0 && <p className="px-3 py-2 text-xs text-slate-400">Sin pipelines con ese filtro.</p>}
+                    {pipelinesVisibles.map((pip) => (
                       <div key={pip.id} className="flex items-center gap-1">
                         <button
                           onClick={() => { setActivePipelineId(pip.id); setShowPipelineDropdown(false); }}
@@ -792,6 +848,16 @@ export default function PipelinePage() {
                             {pip.id === activePipelineId && <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />}
                             {pip.name}
                           </span>
+                          {centerRole === "administradora" && pip.createdBy && pip.createdBy !== currentUserEmail && (
+                            <span className="block text-[10px] font-medium text-slate-400 mt-0.5">de {nombreDe(pip.createdBy)}</span>
+                          )}
+                        </button>
+                        <button
+                          onClick={() => { setShowPipelineDropdown(false); renamePipeline(pip); }}
+                          className="p-1.5 text-slate-300 hover:text-violet-600 rounded-lg transition-colors"
+                          title="Cambiar nombre"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
                         {pipelines.length > 1 && (
                           <button

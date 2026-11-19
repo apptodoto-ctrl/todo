@@ -15,6 +15,7 @@ interface BillingInfo {
   trialEndsAt: string | null; currentPeriodEnd: string | null;
   credits: { includedTotal: number; includedRemaining: number; purchased: number; totalRemaining: number; warningPct: number };
   maxPatients: number | null; stripeEnabled: boolean; hasStripeSubscription: boolean;
+  center: { name: string; isAdmin: boolean; adminEmail: string } | null;
   tiers: Tier[]; packs: Pack[]; features: Feature[];
 }
 
@@ -71,7 +72,8 @@ export default function PlanPage() {
   const isExpired = info.status === "expired";
   const isComp = info.status === "comp";
   const currentPlanLower = info.tiers.find((t) => t.code === info.tierCode)?.plan?.toLowerCase() ?? (isTrial ? "profesional" : "");
-  const canBuyCredits = !isTrial && !isExpired && ["profesional", "centro"].includes(currentPlanLower);
+  const miembroDeCentro = !!info.center && !info.center.isAdmin;
+  const canBuyCredits = !isTrial && !isExpired && ["profesional", "centro"].includes(currentPlanLower) && !miembroDeCentro;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-10">
@@ -86,7 +88,7 @@ export default function PlanPage() {
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-2">
               <Crown className="w-4 h-4 text-white/70" />
-              <span className="text-xs font-semibold text-white/70 uppercase tracking-wider">Tu plan actual</span>
+              <span className="text-xs font-semibold text-white/70 uppercase tracking-wider">{info.center ? `Plan del Centro ${info.center.name}` : "Tu plan actual"}</span>
             </div>
             <h1 className="text-2xl font-bold">{info.plan}</h1>
             <p className="text-white/60 text-sm mt-1">
@@ -96,6 +98,11 @@ export default function PlanPage() {
               {info.status === "past_due" && "Hay un problema con tu último pago — tu acceso sigue normal mientras se reintenta. Revisa tu tarjeta en «Gestionar pago»."}
               {isComp && `Acceso de cortesía sin cargo · pacientes sin tope${info.currentPeriodEnd ? ` · créditos se renuevan el ${new Date(info.currentPeriodEnd).toLocaleDateString("es-CL")}` : ""}`}
             </p>
+            {miembroDeCentro && (
+              <p className="text-white/80 text-xs mt-2 bg-white/10 rounded-xl px-3 py-2">
+                Los créditos de IA son una bolsa compartida por todo el equipo del Centro. Los cambios de plan y las compras las hace la Administradora.
+              </p>
+            )}
           </div>
           <div className="w-full md:w-64">
             <div className="flex items-center justify-between mb-1.5">

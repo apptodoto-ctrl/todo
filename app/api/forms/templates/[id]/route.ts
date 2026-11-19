@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { unauthorized, forbidden, notFound } from "@/lib/apiAuth";
 import { getScope, ownScope } from "@/lib/center";
 import { sanitizeSections } from "@/lib/formTemplates";
+import { cleanTags } from "@/lib/documents";
 
 type Params = Promise<{ id: string }>;
 
@@ -40,6 +41,9 @@ export async function PATCH(req: Request, { params }: { params: Params }) {
         ...(body.description !== undefined ? { description: String(body.description).slice(0, 400) } : {}),
         ...(body.sections !== undefined ? { sections: sanitizeSections(body.sections) as never } : {}),
         ...(body.archived !== undefined ? { archived: body.archived === true } : {}),
+        // Compartir con terapeutas o especialidades: solo la Administradora
+        ...(body.assignedTo !== undefined && scope.centerId && scope.isAdmin ? { assignedTo: cleanTags(body.assignedTo, 50).map((e) => e.toLowerCase()) } : {}),
+        ...(body.specialties !== undefined && scope.centerId && scope.isAdmin ? { specialties: cleanTags(body.specialties) } : {}),
       },
     });
     return NextResponse.json(updated);

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import { isCountry, countryConfig } from "@/lib/countries";
+import { notifyTeam } from "@/lib/notifyTeam";
 
 export async function POST(req: Request) {
   try {
@@ -34,6 +35,14 @@ export async function POST(req: Request) {
             : {}),
       },
     });
+
+    // Aviso al equipo TOdo de cada cuenta nueva (prueba gratis incluida)
+    void notifyTeam("Nueva cuenta", [
+      `Nombre: <strong>${user.name}</strong>`,
+      `Correo: ${user.email}`,
+      `País: ${user.country || "sin indicar"} · moneda ${user.currency}`,
+      `Creada: ${new Date().toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" })}`,
+    ]);
 
     return NextResponse.json({ id: user.id, name: user.name, email: user.email }, { status: 201 });
   } catch {

@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
-import { getSessionInfo, unauthorized } from "@/lib/apiAuth";
+import { unauthorized } from "@/lib/apiAuth";
 import { getBillingStatus, getSetting } from "@/lib/billing";
+import { getScope, billingEmail } from "@/lib/center";
 import { prisma } from "@/lib/db";
 import { stripeEnabled } from "@/lib/stripe";
 
 export async function GET() {
-  const session = await getSessionInfo();
-  if (!session) return unauthorized();
+  const scope = await getScope();
+  if (!scope) return unauthorized();
   try {
-    const status = await getBillingStatus(session.email);
+    // Una terapeuta de Centro usa el plan y los créditos del Centro, no los de su cuenta personal
+    const status = await getBillingStatus(billingEmail(scope));
     const [tiers, packs, features] = await Promise.all([
       prisma.planTier.findMany({ where: { active: true, isAddon: false }, orderBy: { sortOrder: "asc" } }),
       prisma.creditPack.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
@@ -30,6 +32,7 @@ export async function GET() {
         warningPct,
       },
       maxPatients: status.maxPatients,
+      center: scope.centerId ? { name: scope.centerName, isAdmin: scope.isAdmin, adminEmail: scope.adminEmail } : null,
       stripeEnabled: stripeEnabled(),
       hasStripeSubscription: !!status.subscription.stripeSubscriptionId,
       tiers,

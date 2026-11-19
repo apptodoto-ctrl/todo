@@ -49,6 +49,7 @@ interface SessionRecord {
   attended: boolean;
   paid: boolean;
   confirmed: boolean;
+  value: number | null;
 }
 
 interface Objective {
@@ -394,6 +395,7 @@ export default function UsuariosPage() {
         duration: editingSession.duration,
         attended: editingSession.attended,
         paid: editingSession.paid,
+        ...(puedeDinero ? { value: editingSession.value } : {}),
       }),
     });
     if (res.ok) {
@@ -402,6 +404,28 @@ export default function UsuariosPage() {
       setEditingSession(null);
     }
   };
+
+  const pillCls = (on: boolean) =>
+    `text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors ${on ? "bg-violet-600 border-violet-600 text-white shadow-sm" : "bg-white border-slate-200 text-slate-600 hover:border-violet-300 hover:text-violet-700"}`;
+
+  // Asistencia y monto desde el historial, sin abrir la edición completa
+  const [valueEdit, setValueEdit] = useState<{ id: number; value: string } | null>(null);
+  const patchSession = async (s: SessionRecord, changes: Partial<SessionRecord>) => {
+    if (!selectedPatient) return;
+    setSessionRecords((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...changes } : x)));
+    const res = await fetch(`/api/patients/${selectedPatient.id}/sessions/${s.id}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(changes),
+    });
+    if (!res.ok) setSessionRecords((prev) => prev.map((x) => (x.id === s.id ? s : x)));
+  };
+  const toggleSessionAttended = (s: SessionRecord) => patchSession(s, { attended: !s.attended, ...(s.attended ? { paid: false } : {}) });
+  const saveSessionValue = (s: SessionRecord) => {
+    if (!valueEdit) return;
+    const v = valueEdit.value.trim() === "" ? null : Math.max(0, Number(valueEdit.value) || 0);
+    setValueEdit(null);
+    patchSession(s, { value: v });
+  };
+  const montoDe = (s: SessionRecord) => (s.value !== null && s.value !== undefined ? s.value : selectedPatient?.sessionValue || 0);
 
   const toggleSessionPaid = async (s: SessionRecord) => {
     if (!selectedPatient) return;
@@ -690,19 +714,12 @@ export default function UsuariosPage() {
   return (
     <div className="max-w-7xl mx-auto space-y-6">
       {centerRole === "administradora" && therapists.length > 1 && (
-        <div className="flex items-center gap-2 bg-white border border-slate-200/60 rounded-xl px-3 py-2">
-          <Building2 className="w-4 h-4 text-violet-500 shrink-0" />
-          <span className="text-xs font-semibold text-slate-600 shrink-0">Terapeuta</span>
-          <select
-            value={therapistFilter}
-            onChange={(e) => setTherapistFilter(e.target.value)}
-            className="flex-1 min-w-0 text-sm text-slate-700 bg-transparent focus:outline-none"
-          >
-            <option value="todas">Todas del Centro</option>
-            {therapists.map((t) => (
-              <option key={t.email} value={t.email}>{t.name}</option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-violet-600 flex items-center gap-1 mr-1"><Building2 className="w-3.5 h-3.5" /> Usuarios de</span>
+          <button onClick={() => setTherapistFilter("todas")} className={pillCls(therapistFilter === "todas")}>Todo el Centro</button>
+          {therapists.map((t) => (
+            <button key={t.email} onClick={() => setTherapistFilter(t.email)} className={pillCls(therapistFilter === t.email)}>{t.name}{t.email === currentUserEmail ? " (yo)" : ""}</button>
+          ))}
         </div>
       )}
 
@@ -1487,6 +1504,12 @@ export default function UsuariosPage() {
                               <input type="checkbox" checked={editingSession.paid} onChange={(e) => setEditingSession({ ...editingSession, paid: e.target.checked })} className="accent-emerald-500" /> Pagada
                             </label>
                           )}
+                          {puedeDinero && (
+                            <label className="flex items-center gap-1 text-[11px] text-slate-600">
+                              Monto
+                              <input type="number" min={0} value={editingSession.value ?? ""} onChange={(e) => setEditingSession({ ...editingSession, value: e.target.value === "" ? null : Number(e.target.value) })} placeholder={String(selectedPatient?.sessionValue || 0)} className="w-24 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/30" />
+                            </label>
+                          )}
                           <div className="flex-1" />
                           <button onClick={saveEditSession} className="text-[11px] font-semibold px-2 py-1 rounded-md bg-violet-500 text-white hover:bg-violet-600 transition-colors">Guardar</button>
                           <button onClick={() => setEditingSession(null)} className="text-[11px] font-medium px-2 py-1 rounded-md text-slate-500 bg-white border border-slate-200 hover:text-slate-700 transition-colors">Cancelar</button>
@@ -1499,7 +1522,9 @@ export default function UsuariosPage() {
                           <Calendar className="w-3.5 h-3.5 text-violet-500 shrink-0" />
                           <span className="text-xs font-bold text-slate-600">{s.date.split("-").reverse().join("-")}</span>
                           <span className="text-[11px] text-slate-400">· {s.duration} min</span>
-                          {!s.attended && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-600">No asistió</span>}
+                          <button onClick={() => toggleSessionAttended(s)} className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md transition-colors ${s.attended ? "bg-violet-100 text-violet-700 hover:bg-violet-200" : "bg-rose-100 text-rose-600 hover:bg-rose-200"}`} title={s.attended ? "Marcar como no asistió" : "Marcar como asistió"}>
+                            {s.attended ? "Asistió" : "No asistió"}
+                          </button>
                           {!s.confirmed && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-700">Pendiente: confirmar asistencia, pago y evolución</span>}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -1507,6 +1532,29 @@ export default function UsuariosPage() {
                             <button onClick={() => { if (puedeDinero) toggleSessionPaid(s); }} disabled={!puedeDinero} className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-0.5 disabled:cursor-default ${s.paid ? "bg-emerald-100 text-emerald-600" : `bg-amber-100 text-amber-600 ${puedeDinero ? "hover:bg-amber-200" : ""}`}`} title={!puedeDinero ? "Los pagos los registra la Administradora" : s.paid ? "Marcar como no pagada" : "Marcar como pagada"}>
                               <DollarSign className="w-2.5 h-2.5" /> {s.paid ? "Pagada" : "Pendiente"}
                             </button>
+                          )}
+                          {s.attended && (
+                            valueEdit?.id === s.id ? (
+                              <input
+                                autoFocus
+                                type="number"
+                                min={0}
+                                value={valueEdit.value}
+                                onChange={(e) => setValueEdit({ id: s.id, value: e.target.value })}
+                                onBlur={() => saveSessionValue(s)}
+                                onKeyDown={(e) => { if (e.key === "Enter") saveSessionValue(s); if (e.key === "Escape") setValueEdit(null); }}
+                                className="w-24 border border-violet-300 rounded-md px-1.5 py-0.5 text-[11px] text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                              />
+                            ) : (
+                              <button
+                                onClick={() => { if (puedeDinero) setValueEdit({ id: s.id, value: s.value !== null && s.value !== undefined ? String(s.value) : "" }); }}
+                                disabled={!puedeDinero}
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 disabled:cursor-default ${puedeDinero ? "hover:bg-violet-100 hover:text-violet-700" : ""} ${montoDe(s) === 0 ? "text-amber-700 bg-amber-50" : ""}`}
+                                title={puedeDinero ? "Cambiar el monto de esta sesión" : "El monto lo define la Administradora"}
+                              >
+                                {montoDe(s) === 0 ? "Sin valor" : formatMoney(montoDe(s), currency)}{s.value !== null && s.value !== undefined && s.value !== (selectedPatient?.sessionValue || 0) ? " *" : ""}
+                              </button>
+                            )
                           )}
                           <button onClick={() => setEditingSession(s)} className="opacity-0 group-hover:opacity-100 text-slate-300 hover:text-violet-500 transition-all" title="Editar sesión">
                             <Pencil className="w-3.5 h-3.5" />

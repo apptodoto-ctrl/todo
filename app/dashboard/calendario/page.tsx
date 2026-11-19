@@ -23,6 +23,7 @@ interface CalEvent {
   status: string;
   patientId: number | null;
   createdBy?: string;
+  value?: number | null;
 }
 
 const statusBadges: Record<string, { label: string; cls: string }> = {
@@ -77,10 +78,14 @@ export default function CalendarioPage() {
   const [repeatWeeks, setRepeatWeeks] = useState(0);
   // Serie con varios días/horas por semana (ej. martes 17:00 y jueves 15:00)
   const [extraSlots, setExtraSlots] = useState<{ weekday: number; time: string }[]>([]);
-  const [patients, setPatients] = useState<{ id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number }[]>([]);
+  const [patients, setPatients] = useState<{ id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number; therapistEmail?: string }[]>([]);
+  // La Administradora agenda para una terapeuta concreta; los usuarios se filtran por ella
+  const [newTherapist, setNewTherapist] = useState("");
+  // Paquetes vigentes: una sesión con paquete no lleva valor propio
+  const [packages, setPackages] = useState<{ patientId: number; name: string; remaining: number; status: string; expired: boolean }[]>([]);
   const [tasks, setTasks] = useState<CalTask[]>([]);
   const [editEvent, setEditEvent] = useState<CalEvent | null>(null);
-  const [editEventForm, setEditEventForm] = useState({ title: "", date: "", time: "10:00", type: "sesion", location: "", duration: 45, status: "agendada" });
+  const [editEventForm, setEditEventForm] = useState({ title: "", date: "", time: "10:00", type: "sesion", location: "", duration: 45, status: "agendada", value: "" });
   const [eventError, setEventError] = useState("");
   const [customName, setCustomName] = useState(false);
   const [savingEvent, setSavingEvent] = useState(false);
@@ -103,8 +108,9 @@ export default function CalendarioPage() {
     if (!currentUserEmail) return;
     fetch(`/api/patients?createdBy=${encodeURIComponent(currentUserEmail)}`)
       .then((r) => r.json())
-      .then((data) => setPatients(Array.isArray(data) ? data.map((p: { id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number }) => ({ id: p.id, name: p.name, phone: p.phone, guardianPhone: p.guardianPhone, sessionValue: p.sessionValue })) : []))
+      .then((data) => setPatients(Array.isArray(data) ? data.map((p: { id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number; therapistEmail?: string }) => ({ id: p.id, name: p.name, phone: p.phone, guardianPhone: p.guardianPhone, sessionValue: p.sessionValue, therapistEmail: p.therapistEmail })) : []))
       .catch(() => {});
+    fetch("/api/packages").then((r) => r.json()).then((d) => setPackages(Array.isArray(d) ? d : [])).catch(() => {});
   }, [currentUserEmail]);
 
   useEffect(() => {
@@ -119,17 +125,21 @@ export default function CalendarioPage() {
     if (!currentUserEmail) return;
     fetch(`/api/appointments?createdBy=${encodeURIComponent(currentUserEmail)}`)
       .then((r) => r.json())
-      .then((data: { id: number; date: string; title: string; time: string; type: string; location: string; duration?: number; status?: string; patientId?: number | null; createdBy?: string }[]) => {
+      .then((data: { id: number; date: string; title: string; time: string; type: string; location: string; duration?: number; status?: string; patientId?: number | null; createdBy?: string; value?: number | null }[]) => {
         const list = Array.isArray(data) ? data : [];
         setLocalEvents(
           list.map((a) => {
             const [y, m, d] = a.date.split("-").map(Number);
-            return { id: a.id, date: new Date(y, m - 1, d), title: a.title, time: a.time, type: a.type, location: a.location, duration: a.duration ?? 45, status: a.status ?? "agendada", patientId: a.patientId ?? null, createdBy: a.createdBy };
+            return { id: a.id, date: new Date(y, m - 1, d), title: a.title, time: a.time, type: a.type, location: a.location, duration: a.duration ?? 45, status: a.status ?? "agendada", patientId: a.patientId ?? null, createdBy: a.createdBy, value: a.value ?? null };
           })
         );
       })
       .catch(() => {});
   }, [currentUserEmail]);
+
+  const esAdminCentro = centerRole === "administradora" && therapists.length > 1;
+  const pacientesVisibles = esAdminCentro && newTherapist ? patients.filter((p) => p.therapistEmail === newTherapist) : patients;
+  const paqueteActivo = newEvent.patientId ? packages.find((pk) => pk.patientId === newEvent.patientId && pk.status === "activo" && !pk.expired) : undefined;
 
   // Día de la semana de la primera cita: siempre forma parte de la serie
   const baseWeekday = newEvent.date ? new Date(`${newEvent.date}T00:00:00`).getDay() : new Date().getDay();
@@ -158,6 +168,7 @@ export default function CalendarioPage() {
       ? format(selected, "yyyy-MM-dd")
       : format(new Date(), "yyyy-MM-dd");
     setNewEvent({ title: "", date: defaultDate, time: "10:00", type, location: "", duration: 45, patientId: null, value: "" });
+    setNewTherapist("");
     setEventError("");
     setCustomName(false);
     setRepeatWeeks(0);
@@ -176,7 +187,7 @@ export default function CalendarioPage() {
       const res = await fetch("/api/appointments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: newEvent.title, date: newEvent.date, time: newEvent.time, type: newEvent.type, location: newEvent.location, duration: newEvent.duration, patientId: newEvent.patientId, value: newEvent.value, repeatWeeks, slots: extraSlots, force }),
+        body: JSON.stringify({ title: newEvent.title, date: newEvent.date, time: newEvent.time, type: newEvent.type, location: newEvent.location, duration: newEvent.duration, patientId: newEvent.patientId, value: paqueteActivo ? "" : newEvent.value, therapistEmail: newTherapist || undefined, repeatWeeks, slots: extraSlots, force }),
       });
       if (res.status === 409) {
         const data = await res.json();
@@ -234,6 +245,7 @@ export default function CalendarioPage() {
       location: ev.location,
       duration: ev.duration,
       status: ev.status,
+      value: ev.value !== null && ev.value !== undefined ? String(ev.value) : "",
     });
     setEditEvent(ev);
   };
@@ -261,7 +273,7 @@ export default function CalendarioPage() {
       setLocalEvents((prev) =>
         prev.map((e) =>
           e.id === editEvent.id
-            ? { ...e, ...editEventForm, date: newDate }
+            ? { ...e, ...editEventForm, value: editEventForm.value === "" ? null : Number(editEventForm.value), date: newDate }
             : e
         )
       );
@@ -686,6 +698,12 @@ export default function CalendarioPage() {
                 <option value={90}>1 hora 30</option>
               </select>
             </div>
+            {centerRole !== "terapeuta" && (
+              <div>
+                <label className="text-sm font-semibold text-slate-700 block mb-1.5">Valor de esta sesión <span className="font-normal text-slate-400">({currency})</span></label>
+                <input type="number" min={0} value={editEventForm.value} onChange={(e) => setEditEventForm({ ...editEventForm, value: e.target.value })} placeholder="Vacío = valor del usuario" className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
+              </div>
+            )}
             <div>
               <label className="text-sm font-semibold text-slate-700 block mb-1.5">Estado</label>
               <select value={editEventForm.status} onChange={(e) => setEditEventForm({ ...editEventForm, status: e.target.value })} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all bg-white">
@@ -726,18 +744,29 @@ export default function CalendarioPage() {
             <label className="text-sm font-semibold text-slate-700 block mb-1.5">Fecha *</label>
             <input autoFocus type="date" value={newEvent.date} onChange={(e) => { const date = e.target.value; const wd = date ? new Date(`${date}T00:00:00`).getDay() : -1; setNewEvent({ ...newEvent, date }); setExtraSlots((prev) => prev.filter((s) => s.weekday !== wd)); }} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
           </div>
+          {esAdminCentro && (
+            <div>
+              <label className="text-sm font-semibold text-slate-700 block mb-1.5">¿En la agenda de quién?</label>
+              <select value={newTherapist} onChange={(e) => { setNewTherapist(e.target.value); setNewEvent({ ...newEvent, title: "", patientId: null, value: "" }); setCustomName(false); }} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all bg-white">
+                <option value="">Cualquier terapeuta (según el usuario)</option>
+                {therapists.map((t) => <option key={t.email} value={t.email}>{t.name}{t.email === currentUserEmail ? " (yo)" : ""}</option>)}
+              </select>
+              <p className="text-[11px] text-slate-400 mt-1">Al elegir un usuario, la cita queda en la agenda de su terapeuta a cargo.</p>
+            </div>
+          )}
           <div>
             <label className="text-sm font-semibold text-slate-700 block mb-1.5">Usuario *</label>
             {patients.length > 0 && !customName ? (
               <>
                 <select value={newEvent.title} onChange={(e) => {
                   if (e.target.value === "__otro__") { setCustomName(true); setNewEvent({ ...newEvent, title: "", patientId: null }); return; }
-                  const p = patients.find((x) => x.name === e.target.value);
+                  const p = pacientesVisibles.find((x) => x.name === e.target.value);
                   setNewEvent({ ...newEvent, title: e.target.value, patientId: p?.id ?? null, value: p?.sessionValue ? String(p.sessionValue) : "" });
+                  if (esAdminCentro && p?.therapistEmail) setNewTherapist(p.therapistEmail);
                   setEventError("");
                 }} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all bg-white">
                   <option value="">Seleccionar usuario...</option>
-                  {patients.map((p) => (
+                  {pacientesVisibles.map((p) => (
                     <option key={p.id} value={p.name}>{p.name}</option>
                   ))}
                   <option value="__otro__">Otro (escribir nombre)...</option>
@@ -779,7 +808,12 @@ export default function CalendarioPage() {
               <option value={90}>1 hora 30</option>
             </select>
           </div>
-          {centerRole !== "terapeuta" && <div>
+          {centerRole !== "terapeuta" && paqueteActivo && (
+            <div className="bg-violet-50 border border-violet-100 rounded-xl px-3 py-2.5 text-xs text-violet-800">
+              <strong>Se descuenta del paquete «{paqueteActivo.name}»</strong> (quedan {paqueteActivo.remaining}). No lleva valor propio: el paquete ya tiene su precio y el cobro no se duplica.
+            </div>
+          )}
+          {centerRole !== "terapeuta" && !paqueteActivo && <div>
             <label className="text-sm font-semibold text-slate-700 block mb-1.5">
               Valor de esta sesión <span className="font-normal text-slate-400">({currency})</span>
             </label>

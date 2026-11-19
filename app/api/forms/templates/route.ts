@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized } from "@/lib/apiAuth";
-import { getScope, ownScope, ownerFields } from "@/lib/center";
+import { getScope, ownerFields } from "@/lib/center";
+import { templateScope } from "@/lib/documents";
 import { sanitizeSections, FICHA_INICIO } from "@/lib/formTemplates";
 
 export async function GET(req: NextRequest) {
@@ -10,12 +11,18 @@ export async function GET(req: NextRequest) {
   try {
     const includeArchived = req.nextUrl.searchParams.get("archived") === "1";
     const templates = await prisma.formTemplate.findMany({
-      where: { ...ownScope(scope), ...(includeArchived ? {} : { archived: false }) },
+      where: { ...(await templateScope(scope)), ...(includeArchived ? {} : { archived: false }) },
       orderBy: [{ archived: "asc" }, { createdAt: "asc" }],
       include: { _count: { select: { responses: true } } },
     });
+    // En un Centro, cada plantilla dice de quién es
+    const nombres = new Map<string, string>();
+    if (scope.centerId) {
+      const miembros = await prisma.centerMember.findMany({ where: { centerId: scope.centerId }, select: { userEmail: true, name: true } });
+      for (const m of miembros) nombres.set(m.userEmail, m.name || m.userEmail);
+    }
     return NextResponse.json(
-      templates.map((t) => ({ ...t, usos: t._count.responses }))
+      templates.map((t) => ({ ...t, usos: t._count.responses, ownerName: nombres.get(t.createdBy) ?? "", mine: t.createdBy === scope.email }))
     );
   } catch (err) {
     console.error("Form templates error:", err);

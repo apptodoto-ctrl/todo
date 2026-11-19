@@ -428,6 +428,9 @@ model FormTemplate {
   sections    Json
   origin      String   @default("propia")
   archived    Boolean  @default(false)
+  /// La Administradora la comparte con terapeutas concretas o con especialidades
+  assignedTo  String[] @default([])
+  specialties String[] @default([])
   createdBy   String   @default("")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

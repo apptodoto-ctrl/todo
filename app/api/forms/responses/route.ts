@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized, forbidden, notFound } from "@/lib/apiAuth";
-import { getScope, patientScope, loadPatient, ownerFields } from "@/lib/center";
+import { getScope, patientScope, loadPatient } from "@/lib/center";
 
 export async function GET(req: NextRequest) {
   const scope = await getScope();
@@ -48,7 +48,8 @@ export async function POST(req: Request) {
         templateId,
         title: String(body.title ?? template.name).slice(0, 160),
         answers: (body.answers ?? {}) as never,
-        ...ownerFields(scope),
+        // La ficha pertenece al paciente (que ya es del Centro); no lleva centerId propio
+        createdBy: scope.email,
       },
       include: { template: { select: { name: true, sections: true } } },
     });
