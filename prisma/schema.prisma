@@ -520,8 +520,13 @@ model CenterMember {
   /// Etiquetas de especialidad del Centro (filtro y documentos)
   specialties String[]  @default([])
   signatureUrl String   @default("")
-  /// porcentaje | fijo_sesion | sueldo
+  /// porcentaje | fijo_sesion | sueldo | jornada (tarifa por día trabajado)
   payMode     String    @default("porcentaje")
+  /// Lo que se le paga por una sesión a la que el paciente no vino
+  noShowValue Int       @default(0)
+  /// Agenda del día por correo cada mañana
+  agendaDigest     Boolean @default(true)
+  lastAgendaSentOn String  @default("")
   /// % de cada sesión, monto fijo por sesión o sueldo mensual, según payMode
   payValue    Int       @default(0)
   centerId    String

@@ -14,6 +14,8 @@ export interface CenterPermissions {
   crearPlantillas: boolean;
   /// Ver valores, pagos y deudas de SUS pacientes (nunca los del Centro)
   verFinanzas: boolean;
+  /// Ver teléfono y correo de la familia (datos de contacto)
+  verContactoFamilia: boolean;
 }
 
 export const DEFAULT_PERMISSIONS: CenterPermissions = {
@@ -23,6 +25,7 @@ export const DEFAULT_PERMISSIONS: CenterPermissions = {
   descargarDatos: false,
   crearPlantillas: false,
   verFinanzas: false,
+  verContactoFamilia: false,
 };
 
 export const PERMISSION_LABELS: Record<keyof CenterPermissions, string> = {
@@ -32,6 +35,7 @@ export const PERMISSION_LABELS: Record<keyof CenterPermissions, string> = {
   descargarDatos: "Descargar información de sus pacientes",
   crearPlantillas: "Crear sus propias plantillas",
   verFinanzas: "Ver la información financiera de sus pacientes (valores, pagos y deudas)",
+  verContactoFamilia: "Ver el teléfono y el correo de la familia",
 };
 
 /** Perfiles de permisos listos para aplicar de un clic */
@@ -40,19 +44,19 @@ export const PERMISSION_PRESETS: { key: string; label: string; description: stri
     key: "practica",
     label: "Terapeuta en práctica",
     description: "Atiende a sus pacientes, sin tocar pagos ni informes a familias",
-    permissions: { verTodosPacientes: false, crearPacientes: false, enviarInformes: false, descargarDatos: false, crearPlantillas: false, verFinanzas: false },
+    permissions: { verTodosPacientes: false, crearPacientes: false, enviarInformes: false, descargarDatos: false, crearPlantillas: false, verFinanzas: false, verContactoFamilia: false },
   },
   {
     key: "estandar",
     label: "Terapeuta",
     description: "Crea sus pacientes y trabaja de forma autónoma",
-    permissions: { verTodosPacientes: false, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: false, verFinanzas: false },
+    permissions: { verTodosPacientes: false, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: false, verFinanzas: false, verContactoFamilia: false },
   },
   {
     key: "experiencia",
     label: "Terapeuta con experiencia",
     description: "Ve todo el Centro y maneja cobros y plantillas",
-    permissions: { verTodosPacientes: true, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: true, verFinanzas: true },
+    permissions: { verTodosPacientes: true, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: true, verFinanzas: true, verContactoFamilia: true },
   },
 ];
 
@@ -89,6 +93,7 @@ const ADMIN_PERMISSIONS: CenterPermissions = {
   descargarDatos: true,
   crearPlantillas: true,
   verFinanzas: true,
+  verContactoFamilia: true,
 };
 
 /**
@@ -266,6 +271,11 @@ export function billingEmail(scope: Scope): string {
 /** ¿Puede ver dinero? Cuenta individual y Administradora siempre; una terapeuta solo con el permiso */
 export function canSeeMoney(scope: Scope): boolean {
   return !scope.centerId || scope.isAdmin || scope.permissions.verFinanzas === true;
+}
+
+/** ¿Puede ver teléfono y correo de la familia? La terapeuta solo con el permiso */
+export function canSeeContact(scope: Scope): boolean {
+  return !scope.centerId || scope.isAdmin || scope.permissions.verContactoFamilia === true;
 }
 
 export function canManageMoney(scope: Scope): boolean {

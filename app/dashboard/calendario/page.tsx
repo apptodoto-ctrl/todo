@@ -97,13 +97,17 @@ export default function CalendarioPage() {
   const [centerRole, setCenterRole] = useState("individual");
   const [verFinanzas, setVerFinanzas] = useState(false);
   const veDinero = centerRole !== "terapeuta" || verFinanzas;
+  const [verContacto, setVerContacto] = useState(false);
+  const veContacto = centerRole !== "terapeuta" || verContacto;
+  // Secuencia del día: con quién más pasa el niño ese día (otras terapeutas del Centro)
+  const [contexto, setContexto] = useState<{ patientId: number; time: string; therapist: string; specialty: string }[]>([]);
   const [therapistFilter, setTherapistFilter] = useState("todas");
   const { email: currentUserEmail } = useCurrentUser();
 
   useEffect(() => {
     fetch("/api/users/me").then((r) => r.json()).then((u) => { if (u?.currency) setCurrency(u.currency); }).catch(() => {});
     fetch("/api/center/therapists").then((r) => r.json()).then((d) => setTherapists(Array.isArray(d) ? d : [])).catch(() => {});
-    fetch("/api/center").then((r) => r.json()).then((d) => { if (d?.role) setCenterRole(d.role); if (d?.permissions?.verFinanzas === true) setVerFinanzas(true); }).catch(() => {});
+    fetch("/api/center").then((r) => r.json()).then((d) => { if (d?.role) setCenterRole(d.role); if (d?.permissions?.verFinanzas === true) setVerFinanzas(true); if (d?.permissions?.verContactoFamilia === true) setVerContacto(true); }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -325,6 +329,11 @@ export default function CalendarioPage() {
   const selectedEvents = selected
     ? visibleEvents.filter((e) => isSameDay(e.date, selected))
     : [];
+  const selectedKey = selected ? format(selected, "yyyy-MM-dd") : "";
+  useEffect(() => {
+    if (!selectedKey || centerRole === "individual") return;
+    fetch(`/api/appointments/context?date=${selectedKey}`).then((r) => r.json()).then((d) => setContexto(Array.isArray(d) ? d : [])).catch(() => setContexto([]));
+  }, [selectedKey, centerRole]);
 
   const selectedTasks = selected
     ? tasks.filter((t) => t.due && isSameDay(new Date(t.due + "T00:00:00"), selected))
@@ -559,6 +568,11 @@ export default function CalendarioPage() {
                     </div>
                   </div>
                   <p className="text-sm font-semibold text-slate-700">{ev.title}</p>
+                  {ev.patientId && contexto.some((c) => c.patientId === ev.patientId) && (
+                    <p className="text-[11px] text-teal-700 bg-teal-50 border border-teal-100 rounded-lg px-2 py-1 mt-1.5">
+                      También hoy: {contexto.filter((c) => c.patientId === ev.patientId).map((c) => `${c.time} con ${c.therapist}${c.specialty ? ` (${c.specialty})` : ""}`).join(" · ")}
+                    </p>
+                  )}
                   <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center gap-2 text-xs text-slate-400 min-w-0">
                       <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 ${(statusBadges[ev.status] ?? statusBadges.agendada).cls}`}>
@@ -573,7 +587,7 @@ export default function CalendarioPage() {
                     </div>
                     {ev.status !== "asistio" && ev.status !== "no_asistio" && ev.status !== "cancelada" && (
                       <div className="flex items-center gap-1 shrink-0">
-                      {ev.patientId && (() => {
+                      {veContacto && ev.patientId && (() => {
                         const p = patients.find((x) => x.id === ev.patientId);
                         const phone = (p?.guardianPhone || p?.phone || "").replace(/[^0-9]/g, "");
                         if (!phone) return null;

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized } from "@/lib/apiAuth";
 import { getBillingStatus, hasFullAccess } from "@/lib/billing";
-import { getScope, patientScope, ownerFields, billingEmail, can, canManageMoney, canSeeMoney } from "@/lib/center";
+import { getScope, patientScope, ownerFields, billingEmail, can, canManageMoney, canSeeMoney, canSeeContact } from "@/lib/center";
 import { extraTherapistsFor } from "@/lib/patientTeam";
 
 export async function GET() {
@@ -13,7 +13,13 @@ export async function GET() {
       where: patientScope(scope),
       orderBy: { createdAt: "asc" },
     });
-    const visibles = canSeeMoney(scope) ? patients : patients.map((p) => ({ ...p, sessionValue: 0 }));
+    const dinero = canSeeMoney(scope);
+    const contacto = canSeeContact(scope);
+    const visibles = dinero && contacto ? patients : patients.map((p) => ({
+      ...p,
+      ...(dinero ? {} : { sessionValue: 0 }),
+      ...(contacto ? {} : { guardianPhone: "", guardianEmail: "", phone: "", email: "" }),
+    }));
     return NextResponse.json(visibles);
   } catch {
     return NextResponse.json({ error: "DB error" }, { status: 500 });

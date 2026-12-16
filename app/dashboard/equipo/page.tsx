@@ -15,6 +15,8 @@ interface Member {
   schedule: WeekSchedule | null;
   payMode: string;
   payValue: number;
+  noShowValue: number;
+  agendaDigest: boolean;
   specialties: string[];
 }
 interface CenterInfo {
@@ -136,6 +138,12 @@ export default function EquipoPage() {
     });
     setHorarioDe(null);
     await load();
+  };
+
+  const guardarExtraPago = async (m: Member, data: Partial<Pick<Member, "noShowValue" | "agendaDigest">>) => {
+    setMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...data } : x)));
+    setPagoDe((prev) => (prev && prev.id === m.id ? { ...prev, ...data } : prev));
+    await fetch(`/api/center/members/${m.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
   };
 
   const guardarPago = async (m: Member, payMode: string, payValue: number) => {
@@ -519,12 +527,13 @@ export default function EquipoPage() {
               >
                 <option value="porcentaje">Porcentaje de cada sesión</option>
                 <option value="fijo_sesion">Monto fijo por sesión</option>
+                <option value="jornada">Tarifa por jornada (día trabajado)</option>
                 <option value="sueldo">Sueldo mensual fijo</option>
               </select>
             </div>
             <div>
               <label className="text-sm font-semibold text-slate-700 block mb-1.5">
-                {pagoDe.payMode === "porcentaje" ? "Porcentaje" : pagoDe.payMode === "fijo_sesion" ? "Monto por sesión" : "Sueldo mensual"}
+                {pagoDe.payMode === "porcentaje" ? "Porcentaje" : pagoDe.payMode === "fijo_sesion" ? "Monto por sesión" : pagoDe.payMode === "jornada" ? "Monto por jornada" : "Sueldo mensual"}
               </label>
               <input
                 type="number"
@@ -538,9 +547,22 @@ export default function EquipoPage() {
                   ? "Se calcula sobre lo que generan sus sesiones realizadas en el mes."
                   : pagoDe.payMode === "fijo_sesion"
                     ? "Se multiplica por sus sesiones realizadas en el mes."
-                    : "Se paga completo, sin importar cuántas sesiones haga."}
+                    : pagoDe.payMode === "jornada"
+                      ? "Se multiplica por los días del mes en que tuvo al menos una sesión realizada."
+                      : "Se paga completo, sin importar cuántas sesiones haga."}
               </p>
             </div>
+            {pagoDe.payMode !== "sueldo" && (
+              <div>
+                <label className="text-sm font-semibold text-slate-700 block mb-1.5">Pago por inasistencia <span className="font-normal text-slate-400">(opcional)</span></label>
+                <input type="number" min={0} defaultValue={pagoDe.noShowValue} onBlur={(e) => guardarExtraPago(pagoDe, { noShowValue: Number(e.target.value) || 0 })} className={inputCls} />
+                <p className="text-[11px] text-slate-400 mt-1.5">Lo que se le paga por cada sesión a la que el paciente no vino. Déjalo en 0 si no aplica.</p>
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer bg-slate-50 rounded-xl px-3 py-2.5">
+              <input type="checkbox" checked={pagoDe.agendaDigest !== false} onChange={(e) => guardarExtraPago(pagoDe, { agendaDigest: e.target.checked })} className="accent-violet-600" />
+              Enviarle su agenda del día por correo cada mañana
+            </label>
             <p className="text-[11px] text-slate-500 bg-slate-50 rounded-xl px-3 py-2.5">
               El resumen aparece en Facturación. Cada terapeuta ve solo lo suyo, nunca lo de sus compañeras ni las finanzas del Centro.
             </p>

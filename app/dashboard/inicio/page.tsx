@@ -69,6 +69,11 @@ interface Task {
 interface Appointment {
   id: number;
   date: string;
+  time: string;
+  title: string;
+  type: string;
+  status: string;
+  patientId: number | null;
 }
 
 export default function InicioPage() {
@@ -82,6 +87,13 @@ export default function InicioPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  // Con quién más pasa cada niño hoy (otras terapeutas del Centro)
+  const [contextoHoy, setContextoHoy] = useState<{ patientId: number; time: string; therapist: string; specialty: string }[]>([]);
+  useEffect(() => {
+    const d = new Date();
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    fetch(`/api/appointments/context?date=${key}`).then((r) => r.json()).then((c) => setContextoHoy(Array.isArray(c) ? c : [])).catch(() => {});
+  }, []);
   // Centro: pulso del día y avisos de la Administradora
   const [home, setHome] = useState<CenterHome | null>(null);
   const [avisos, setAvisos] = useState<Aviso[]>([]);
@@ -131,10 +143,9 @@ export default function InicioPage() {
   const aptsThisWeek = appointments.filter((a) => {
     const d = new Date(a.date); return d >= now && d <= weekEnd;
   }).length;
-  const aptsToday = appointments.filter((a) => {
-    const d = new Date(a.date);
-    return d.toDateString() === now.toDateString();
-  }).length;
+  const hoyKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const agendaHoy = appointments.filter((a) => a.date === hoyKey && a.status !== "cancelada").sort((a, b) => a.time.localeCompare(b.time));
+  const aptsToday = agendaHoy.length;
   const pendingTasks = tasks.filter((t) => t.status !== "completada").length;
   // Citas futuras de los próximos 7 días que aún no se realizan
   const aptsPending = appointments.filter((a) => {
@@ -323,6 +334,37 @@ export default function InicioPage() {
               <Area type="monotone" dataKey="pacientes" stroke="#6366f1" strokeWidth={2} fill="url(#gradPacientes)" dot={false} />
             </AreaChart>
           </ResponsiveContainer>
+        </motion.div>
+
+        {/* Tu agenda de hoy: lo primero que mira una terapeuta en el celular */}
+        <motion.div variants={item} className="bg-white rounded-2xl border border-slate-200/60 p-6">
+          <div className="flex items-center justify-between mb-5">
+            <h3 className="font-semibold text-slate-800">Tu agenda de hoy</h3>
+            <button onClick={() => router.push("/dashboard/calendario")} className="text-xs bg-violet-100 text-violet-700 font-medium px-2.5 py-1 rounded-lg hover:bg-violet-200 transition-colors">
+              {agendaHoy.length} {agendaHoy.length === 1 ? "sesión" : "sesiones"}
+            </button>
+          </div>
+          {agendaHoy.length === 0 ? (
+            <p className="text-sm text-slate-400 text-center py-6">Hoy no tienes sesiones agendadas.</p>
+          ) : (
+            <div className="space-y-2">
+              {agendaHoy.map((a) => {
+                const seq = contextoHoy.filter((c) => a.patientId && c.patientId === a.patientId);
+                return (
+                  <div key={a.id} className="flex items-start gap-3 rounded-xl border border-slate-100 px-3 py-2.5">
+                    <span className="text-sm font-bold text-violet-700 w-12 shrink-0">{a.time}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-700 truncate">{a.title}</p>
+                      <p className="text-[11px] text-slate-400 capitalize">{a.type}{a.status === "confirmada" ? " · ✅ confirmada por la familia" : ""}</p>
+                      {seq.length > 0 && (
+                        <p className="text-[11px] text-teal-700 mt-0.5">También hoy: {seq.map((c) => `${c.time} con ${c.therapist}${c.specialty ? ` (${c.specialty})` : ""}`).join(" · ")}</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </motion.div>
 
         {/* Upcoming tasks */}

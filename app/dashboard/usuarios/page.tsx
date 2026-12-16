@@ -172,8 +172,12 @@ export default function UsuariosPage() {
   // En un Centro, el dinero (valores, pagos, paquetes) lo maneja solo la Administradora
   const puedeDinero = centerRole !== "terapeuta";
   // Ver dinero (valores, pagos, deudas): la terapeuta solo si la Administradora le dio el permiso
-  const [permisos, setPermisos] = useState<{ verFinanzas?: boolean }>({});
+  const [permisos, setPermisos] = useState<{ verFinanzas?: boolean; verContactoFamilia?: boolean }>({});
   const veDinero = centerRole !== "terapeuta" || permisos.verFinanzas === true;
+  // Teléfono y correo de la familia: solo con permiso (protege a las familias del Centro)
+  const veContacto = centerRole !== "terapeuta" || permisos.verContactoFamilia === true;
+  // Nota interna con aviso a una colega del equipo
+  const [notaPara, setNotaPara] = useState("");
   // Documentos que la familia acepta en línea
   const [consentTemplates, setConsentTemplates] = useState<{ id: number; name: string; body: string }[]>([]);
   const [consents, setConsents] = useState<{ id: number; title: string; sentTo: string; sentAt: string; acceptedAt: string | null; acceptedName: string; documentId: number | null }[]>([]);
@@ -264,7 +268,7 @@ export default function UsuariosPage() {
   const enviarConsent = async (templateId: number) => {
     if (!selectedPatient) return;
     let email: string | undefined = selectedPatient.guardianEmail || selectedPatient.email || undefined;
-    if (!email) {
+    if (!email && veContacto) {
       const e = prompt("Este usuario no tiene correo del tutor. ¿A qué correo lo enviamos?");
       if (!e) return;
       email = e.trim();
@@ -615,12 +619,13 @@ export default function UsuariosPage() {
     if (!selectedPatient || !newNote.trim()) return;
     const res = await fetch(`/api/patients/${selectedPatient.id}/notes`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body: newNote }),
+      body: JSON.stringify({ body: newNote, notifyEmail: notaPara || undefined }),
     });
     if (res.ok) {
       const creada = await res.json();
       setNotes((prev) => [creada, ...prev]);
       setNewNote("");
+      setNotaPara("");
     }
   };
 
@@ -864,6 +869,7 @@ export default function UsuariosPage() {
                   <span className="font-semibold text-slate-600">{p.sessions}</span> sesiones
                 </div>
                 <div className="flex gap-1.5">
+                  {veContacto && (<>
                   <a
                     href={p.email ? `mailto:${p.email}` : undefined}
                     onClick={!p.email ? (e) => e.preventDefault() : undefined}
@@ -880,6 +886,7 @@ export default function UsuariosPage() {
                   >
                     <Phone className="w-3.5 h-3.5" />
                   </a>
+                  </>)}
                   <button onClick={() => setSelectedPatient(p)} className="px-3 py-1.5 text-xs font-medium text-violet-600 hover:text-white hover:bg-gradient-to-r hover:from-violet-500 hover:to-purple-600 border border-violet-200 hover:border-transparent rounded-lg transition-all">
                     Ver perfil
                   </button>
@@ -995,15 +1002,19 @@ export default function UsuariosPage() {
               <label className="text-sm font-semibold text-slate-700 block mb-1.5">Tutor / Apoderado</label>
               <input type="text" value={editForm.guardian || ""} onChange={(e) => setEditForm({ ...editForm, guardian: e.target.value })} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
             </div>
+            {veContacto && (
             <div>
               <label className="text-sm font-semibold text-slate-700 block mb-1.5">Teléfono tutor</label>
               <input type="tel" value={editForm.guardianPhone || ""} onChange={(e) => setEditForm({ ...editForm, guardianPhone: e.target.value })} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
             </div>
+            )}
+            {veContacto && (
             <div>
               <label className="text-sm font-semibold text-slate-700 block mb-1.5">Correo del tutor</label>
               <input type="email" value={editForm.guardianEmail || ""} onChange={(e) => setEditForm({ ...editForm, guardianEmail: e.target.value })} placeholder="correo@email.com" className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
               <p className="text-[11px] text-slate-400 mt-1.5">Recibe el aviso al agendar y los recordatorios de cada sesión.</p>
             </div>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -1350,6 +1361,12 @@ export default function UsuariosPage() {
                   placeholder="Observación de supervisión, acuerdo de equipo..."
                   className="flex-1 min-w-0 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400"
                 />
+                {centerRole !== "individual" && therapists.length > 1 && (
+                  <select value={notaPara} onChange={(e) => setNotaPara(e.target.value)} title="Avisar a una colega: le llega por correo y le queda como tarea" className="shrink-0 max-w-[150px] border border-slate-200 rounded-xl px-2 py-2 text-xs text-slate-600 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/30">
+                    <option value="">Sin avisar</option>
+                    {therapists.filter((t) => t.email !== currentUserEmail).map((t) => <option key={t.email} value={t.email}>Avisar a {t.name}</option>)}
+                  </select>
+                )}
                 <button onClick={agregarNota} disabled={!newNote.trim()} className="px-3 py-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 disabled:opacity-40 transition-colors shrink-0">
                   <Plus className="w-4 h-4" />
                 </button>
@@ -1650,6 +1667,7 @@ export default function UsuariosPage() {
 
             {/* Actions */}
             <div className="flex gap-2 pt-1">
+              {veContacto && (<>
               <a
                 href={`https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(selectedPatient.email || '')}`}
                 target="_blank"
@@ -1674,6 +1692,7 @@ export default function UsuariosPage() {
               >
                 <Phone className="w-4 h-4" /> WhatsApp
               </a>
+              </>)}
             </div>
           </div>
         )}
@@ -1775,15 +1794,19 @@ export default function UsuariosPage() {
                 <input type="text" value={newPatient.guardian} onChange={(e) => setNewPatient({ ...newPatient, guardian: e.target.value })} placeholder="Nombre del tutor" className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
               </div>
             )}
+            {veContacto && (
             <div>
               <label className="text-sm font-semibold text-slate-700 block mb-1.5">Teléfono / WhatsApp</label>
               <input type="tel" value={newPatient.guardianPhone} onChange={(e) => setNewPatient({ ...newPatient, guardianPhone: e.target.value })} placeholder="+56912345678" className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
             </div>
+            )}
+            {veContacto && (
             <div className={selfContact ? "" : "col-span-2"}>
               <label className="text-sm font-semibold text-slate-700 block mb-1.5">Correo</label>
               <input type="email" value={newPatient.guardianEmail} onChange={(e) => setNewPatient({ ...newPatient, guardianEmail: e.target.value })} placeholder="correo@email.com" className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
               <p className="text-[11px] text-slate-400 mt-1.5">Recibe el aviso al agendar la cita y el recordatorio 24 horas antes.</p>
             </div>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

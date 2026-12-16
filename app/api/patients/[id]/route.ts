@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized, forbidden, notFound } from "@/lib/apiAuth";
-import { getScope, loadPatient, canManageMoney } from "@/lib/center";
+import { getScope, loadPatient, canManageMoney, canSeeContact } from "@/lib/center";
 import { extraTherapistsFor } from "@/lib/patientTeam";
 
 type Params = Promise<{ id: string }>;
@@ -21,6 +21,8 @@ export async function PUT(req: Request, { params }: { params: Params }) {
     delete body.id;
     // El valor de sesión lo fija la Administradora del Centro
     if (!canManageMoney(scope)) delete body.sessionValue;
+    // Sin permiso de contacto, los datos de la familia no se tocan (la pantalla no los muestra)
+    if (!canSeeContact(scope)) { delete body.guardianPhone; delete body.guardianEmail; delete body.phone; delete body.email; }
 
     // Cambiar la terapeuta a cargo es cosa de la Administradora
     if (body.therapistEmail !== undefined && scope.centerId && !scope.isAdmin) {

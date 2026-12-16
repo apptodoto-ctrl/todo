@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { processAppointmentReminders } from "@/lib/appointmentReminders";
 import { processTaskReminders } from "@/lib/taskReminders";
+import { sendDailyAgendas } from "@/lib/dailyAgenda";
 import { getSessionInfo } from "@/lib/apiAuth";
 
 // Disparo manual del proceso de recordatorios: con sesión iniciada,
@@ -16,7 +17,8 @@ export async function POST(req: NextRequest) {
   try {
     const result = await processAppointmentReminders();
     const tasks = await processTaskReminders();
-    return NextResponse.json({ ...result, tasks });
+    const agendas = await sendDailyAgendas().catch((err) => { console.error("Daily agenda error:", err); return 0; });
+    return NextResponse.json({ ...result, tasks, agendas });
   } catch (err) {
     console.error("Cron reminders error:", err);
     return NextResponse.json({ error: "Error procesando recordatorios" }, { status: 500 });

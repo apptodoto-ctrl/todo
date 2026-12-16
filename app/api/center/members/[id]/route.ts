@@ -82,8 +82,10 @@ export async function PATCH(req: Request, { params }: { params: Params }) {
         ...(body.active !== undefined ? { active: body.active === true } : {}),
         ...(body.permissions !== undefined ? { permissions: parsePermissions(body.permissions) as never } : {}),
         ...(body.schedule !== undefined ? { schedule: parseSchedule(body.schedule) as never } : {}),
-        ...(["porcentaje", "fijo_sesion", "sueldo"].includes(body.payMode) ? { payMode: body.payMode } : {}),
+        ...(["porcentaje", "fijo_sesion", "sueldo", "jornada"].includes(body.payMode) ? { payMode: body.payMode } : {}),
         ...(body.payValue !== undefined ? { payValue: Math.max(0, Number(body.payValue) || 0) } : {}),
+        ...(body.noShowValue !== undefined ? { noShowValue: Math.max(0, Number(body.noShowValue) || 0) } : {}),
+        ...(body.agendaDigest !== undefined ? { agendaDigest: body.agendaDigest === true } : {}),
         // Licencia: pausa sin perder el cupo
         ...(body.pausedUntil !== undefined
           ? { pausedUntil: body.pausedUntil ? new Date(String(body.pausedUntil)) : null, pausedReason: String(body.pausedReason ?? "").slice(0, 120) }

@@ -36,6 +36,8 @@ export async function GET() {
       schedule: parseSchedule(m.schedule),
       payMode: m.payMode,
       payValue: m.payValue,
+      noShowValue: m.noShowValue,
+      agendaDigest: m.agendaDigest,
       pausedUntil: m.pausedUntil,
       pausedReason: m.pausedReason,
       title: m.title,

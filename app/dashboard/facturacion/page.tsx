@@ -13,7 +13,7 @@ interface PatientRow {
 }
 interface Payroll {
   month: string; currency: string; isAdmin: boolean;
-  therapists: { email: string; name: string; payMode: string; payValue: number; sessions: number; generated: number; owed: number }[];
+  therapists: { email: string; name: string; payMode: string; payValue: number; noShowValue: number; sessions: number; noShows: number; days: number; generated: number; owed: number }[];
   totalGenerated: number; totalOwed: number;
 }
 interface PatientMonth {
@@ -391,7 +391,9 @@ export default function FacturacionPage() {
                     {t.sessions} {t.sessions === 1 ? "sesión" : "sesiones"} · generó {money(t.generated, payroll.currency)} ·{" "}
                     {t.payMode === "porcentaje" ? `${t.payValue}% de cada sesión`
                       : t.payMode === "fijo_sesion" ? `${money(t.payValue, payroll.currency)} por sesión`
+                      : t.payMode === "jornada" ? `${money(t.payValue, payroll.currency)} por jornada · ${t.days} ${t.days === 1 ? "día" : "días"}`
                       : "sueldo fijo"}
+                    {t.noShows > 0 && t.noShowValue > 0 ? ` · ${t.noShows} ${t.noShows === 1 ? "inasistencia" : "inasistencias"} a ${money(t.noShowValue, payroll.currency)}` : ""}
                   </p>
                 </div>
                 {payroll.isAdmin && t.payValue === 0 ? (
