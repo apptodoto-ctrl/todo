@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Users, Shield, UserX, UserCheck, Trash2, Building2, Clock, Wallet, Megaphone, Tag, X } from "lucide-react";
+import { Plus, Users, Shield, UserX, UserCheck, Trash2, Building2, Clock, Wallet, Megaphone, Tag, X, Pencil, Send } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import { PERMISSION_LABELS, DEFAULT_PERMISSIONS, type CenterPermissions } from "@/lib/center";
 import { DAY_KEYS, DAY_LABELS, type WeekSchedule } from "@/lib/schedule";
@@ -186,10 +186,33 @@ export default function EquipoPage() {
     }
   };
 
-  const borrarInvitacion = async (m: Member) => {
-    if (!confirm(`¿Quitar la invitación de ${m.name || m.email}?`)) return;
-    await fetch(`/api/center/members/${m.id}`, { method: "DELETE" });
+  // Quitar una invitación pide confirmar dos veces: es fácil apretarlo sin querer
+  const [quitarA, setQuitarA] = useState<Member | null>(null);
+  const [quitarSeguro, setQuitarSeguro] = useState(false);
+  const borrarInvitacion = (m: Member) => { setQuitarSeguro(false); setQuitarA(m); };
+  const confirmarQuitar = async () => {
+    if (!quitarA) return;
+    await fetch(`/api/center/members/${quitarA.id}`, { method: "DELETE" });
+    setQuitarA(null);
     await load();
+  };
+
+  // Corregir nombre o correo de una invitación que todavía no se aceptó
+  const [editInv, setEditInv] = useState<Member | null>(null);
+  const [invForm, setInvForm] = useState({ name: "", email: "" });
+  const [invMsg, setInvMsg] = useState("");
+  const guardarInvitacion = async () => {
+    if (!editInv) return;
+    setInvMsg("");
+    const res = await fetch(`/api/center/members/${editInv.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: invForm.name.trim(), email: invForm.email.trim().toLowerCase() }) });
+    const d = await res.json().catch(() => null);
+    if (!res.ok) { setInvMsg(d?.error ?? "No se pudo guardar."); return; }
+    setEditInv(null);
+    await load();
+  };
+  const reenviarInvitacion = async (m: Member) => {
+    const res = await fetch(`/api/center/members/${m.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resend: true }) });
+    alert(res.ok ? `Invitación reenviada a ${m.email}.` : "No se pudo reenviar.");
   };
 
   if (loading) return <div className="flex items-center justify-center h-64"><div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 animate-pulse" /></div>;
@@ -341,9 +364,17 @@ export default function EquipoPage() {
                   {m.active ? <><UserX className="w-3 h-3" /> Desactivar</> : <><UserCheck className="w-3 h-3" /> Reactivar</>}
                 </button>
                 {m.pending && (
-                  <button onClick={() => borrarInvitacion(m)} className="flex items-center gap-1.5 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg hover:bg-rose-100 transition-colors ml-auto">
-                    <Trash2 className="w-3 h-3" /> Quitar invitación
-                  </button>
+                  <>
+                    <button onClick={() => { setInvMsg(""); setInvForm({ name: m.name, email: m.email }); setEditInv(m); }} className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors">
+                      <Pencil className="w-3 h-3" /> Corregir datos
+                    </button>
+                    <button onClick={() => reenviarInvitacion(m)} className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors">
+                      <Send className="w-3 h-3" /> Reenviar
+                    </button>
+                    <button onClick={() => borrarInvitacion(m)} className="flex items-center gap-1.5 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg hover:bg-rose-100 transition-colors ml-auto">
+                      <Trash2 className="w-3 h-3" /> Quitar invitación
+                    </button>
+                  </>
                 )}
               </>
             )}
@@ -412,6 +443,37 @@ export default function EquipoPage() {
             </p>
           </div>
         </div>
+      </Modal>
+
+      <Modal open={!!quitarA} onClose={() => setQuitarA(null)} title="Quitar invitación"
+        footer={
+          <div className="flex gap-2">
+            <button onClick={() => setQuitarA(null)} className="flex-1 bg-white border border-slate-200 text-slate-600 font-semibold py-3 rounded-xl hover:bg-slate-50 transition-all">Cancelar</button>
+            <button onClick={confirmarQuitar} disabled={!quitarSeguro} className="flex-1 bg-rose-600 text-white font-semibold py-3 rounded-xl hover:bg-rose-500 disabled:opacity-40 transition-all">Sí, quitar la invitación</button>
+          </div>
+        }>
+        {quitarA && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-700">Vas a quitar la invitación de <strong>{quitarA.name || quitarA.email}</strong> ({quitarA.email}). El enlace que recibió dejará de funcionar y tendrás que invitarla de nuevo si te arrepientes.</p>
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer bg-rose-50 border border-rose-100 rounded-xl px-3 py-2.5">
+              <input type="checkbox" checked={quitarSeguro} onChange={(e) => setQuitarSeguro(e.target.checked)} className="accent-rose-600" /> Entiendo, quiero quitarla
+            </label>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!editInv} onClose={() => setEditInv(null)} title="Corregir la invitación"
+        footer={<button onClick={guardarInvitacion} disabled={!invForm.name.trim() || !invForm.email.trim()} className="w-full bg-gradient-to-r from-violet-500 to-purple-600 text-white font-semibold py-3 rounded-xl disabled:opacity-50 transition-all">Guardar y reenviar</button>}>
+        {editInv && (
+          <div className="space-y-3">
+            {invMsg && <div className="bg-rose-50 border border-rose-200 text-rose-700 text-sm rounded-xl px-3 py-2.5">{invMsg}</div>}
+            <div><label className="text-sm font-semibold text-slate-700 block mb-1.5">Nombre</label>
+              <input type="text" value={invForm.name} onChange={(e) => setInvForm({ ...invForm, name: e.target.value })} className={inputCls} /></div>
+            <div><label className="text-sm font-semibold text-slate-700 block mb-1.5">Correo</label>
+              <input type="email" value={invForm.email} onChange={(e) => setInvForm({ ...invForm, email: e.target.value })} className={inputCls} /></div>
+            <p className="text-[11px] text-slate-500">Mientras no haya aceptado, puedes corregir el correo. Se le vuelve a enviar la invitación al guardar.</p>
+          </div>
+        )}
       </Modal>
 
       <Modal open={!!espDe} onClose={() => setEspDe(null)} title={`Especialidades de ${espDe?.name || espDe?.email || ""}`}

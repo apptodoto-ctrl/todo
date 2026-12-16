@@ -12,6 +12,8 @@ export interface CenterPermissions {
   enviarInformes: boolean;
   descargarDatos: boolean;
   crearPlantillas: boolean;
+  /// Ver valores, pagos y deudas de SUS pacientes (nunca los del Centro)
+  verFinanzas: boolean;
 }
 
 export const DEFAULT_PERMISSIONS: CenterPermissions = {
@@ -20,6 +22,7 @@ export const DEFAULT_PERMISSIONS: CenterPermissions = {
   enviarInformes: false,
   descargarDatos: false,
   crearPlantillas: false,
+  verFinanzas: false,
 };
 
 export const PERMISSION_LABELS: Record<keyof CenterPermissions, string> = {
@@ -28,6 +31,7 @@ export const PERMISSION_LABELS: Record<keyof CenterPermissions, string> = {
   enviarInformes: "Enviar informes a las familias",
   descargarDatos: "Descargar información de sus pacientes",
   crearPlantillas: "Crear sus propias plantillas",
+  verFinanzas: "Ver la información financiera de sus pacientes (valores, pagos y deudas)",
 };
 
 /** Perfiles de permisos listos para aplicar de un clic */
@@ -36,19 +40,19 @@ export const PERMISSION_PRESETS: { key: string; label: string; description: stri
     key: "practica",
     label: "Terapeuta en práctica",
     description: "Atiende a sus pacientes, sin tocar pagos ni informes a familias",
-    permissions: { verTodosPacientes: false, crearPacientes: false, enviarInformes: false, descargarDatos: false, crearPlantillas: false },
+    permissions: { verTodosPacientes: false, crearPacientes: false, enviarInformes: false, descargarDatos: false, crearPlantillas: false, verFinanzas: false },
   },
   {
     key: "estandar",
     label: "Terapeuta",
     description: "Crea sus pacientes y trabaja de forma autónoma",
-    permissions: { verTodosPacientes: false, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: false },
+    permissions: { verTodosPacientes: false, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: false, verFinanzas: false },
   },
   {
     key: "experiencia",
     label: "Terapeuta con experiencia",
     description: "Ve todo el Centro y maneja cobros y plantillas",
-    permissions: { verTodosPacientes: true, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: true },
+    permissions: { verTodosPacientes: true, crearPacientes: true, enviarInformes: true, descargarDatos: true, crearPlantillas: true, verFinanzas: true },
   },
 ];
 
@@ -84,6 +88,7 @@ const ADMIN_PERMISSIONS: CenterPermissions = {
   enviarInformes: true,
   descargarDatos: true,
   crearPlantillas: true,
+  verFinanzas: true,
 };
 
 /**
@@ -139,7 +144,20 @@ export function patientScope(scope: Scope) {
   if (scope.isAdmin || scope.permissions.verTodosPacientes) return { centerId: scope.centerId };
   return {
     centerId: scope.centerId,
-    OR: [{ therapistEmail: scope.email }, { createdBy: scope.email }],
+    OR: [{ therapistEmail: scope.email }, { extraTherapists: { has: scope.email } }, { createdBy: scope.email }],
+  };
+}
+
+/**
+ * Pacientes de los que una terapeuta puede ver dinero: solo los suyos
+ * (a cargo o adicional), aunque tenga permiso de ver todos los pacientes.
+ */
+export function ownPatientsScope(scope: Scope) {
+  if (!scope.centerId) return { createdBy: scope.email };
+  if (scope.isAdmin) return { centerId: scope.centerId };
+  return {
+    centerId: scope.centerId,
+    OR: [{ therapistEmail: scope.email }, { extraTherapists: { has: scope.email } }, { createdBy: scope.email }],
   };
 }
 
@@ -214,12 +232,12 @@ export const MAX_THERAPISTS = 12;
 /** ¿Puede esta persona abrir la ficha de este paciente? */
 export function canAccessPatient(
   scope: Scope,
-  patient: { createdBy: string; centerId: string | null; therapistEmail: string }
+  patient: { createdBy: string; centerId: string | null; therapistEmail: string; extraTherapists?: string[] }
 ): boolean {
   if (!scope.centerId) return patient.createdBy === scope.email && patient.centerId === null;
   if (patient.centerId !== scope.centerId) return false;
   if (scope.isAdmin || scope.permissions.verTodosPacientes) return true;
-  return patient.therapistEmail === scope.email || patient.createdBy === scope.email;
+  return patient.therapistEmail === scope.email || patient.createdBy === scope.email || (patient.extraTherapists ?? []).includes(scope.email);
 }
 
 /**
@@ -245,6 +263,11 @@ export function billingEmail(scope: Scope): string {
  * El dinero del Centro lo maneja solo la Administradora: marcar pagos,
  * valores de sesión y paquetes. Una cuenta individual se maneja sola.
  */
+/** ¿Puede ver dinero? Cuenta individual y Administradora siempre; una terapeuta solo con el permiso */
+export function canSeeMoney(scope: Scope): boolean {
+  return !scope.centerId || scope.isAdmin || scope.permissions.verFinanzas === true;
+}
+
 export function canManageMoney(scope: Scope): boolean {
   return !scope.centerId || scope.isAdmin;
 }

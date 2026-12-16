@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSessionInfo, unauthorized, forbidden, notFound } from "@/lib/apiAuth";
-import { getScope, loadPatient, canManageMoney } from "@/lib/center";
+import { getScope, loadPatient, canManageMoney, canSeeMoney } from "@/lib/center";
 import { consumeFromPackage } from "@/lib/sessionPackages";
 
 type Params = Promise<{ id: string }>;
@@ -34,7 +34,10 @@ export async function GET(_: Request, { params }: { params: Params }) {
       where: { patientId },
       orderBy: [{ date: "desc" }, { id: "desc" }],
     });
-    return NextResponse.json(records);
+    // Sin permiso financiero, el valor no sale de la API (la pantalla además lo oculta)
+    const scope = await getScope();
+    const visibles = scope && canSeeMoney(scope) ? records : records.map((r) => ({ ...r, value: null }));
+    return NextResponse.json(visibles);
   } catch {
     return NextResponse.json({ error: "DB error" }, { status: 500 });
   }

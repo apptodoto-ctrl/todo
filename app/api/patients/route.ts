@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized } from "@/lib/apiAuth";
 import { getBillingStatus, hasFullAccess } from "@/lib/billing";
-import { getScope, patientScope, ownerFields, billingEmail, can, canManageMoney } from "@/lib/center";
+import { getScope, patientScope, ownerFields, billingEmail, can, canManageMoney, canSeeMoney } from "@/lib/center";
+import { extraTherapistsFor } from "@/lib/patientTeam";
 
 export async function GET() {
   const scope = await getScope();
@@ -12,7 +13,8 @@ export async function GET() {
       where: patientScope(scope),
       orderBy: { createdAt: "asc" },
     });
-    return NextResponse.json(patients);
+    const visibles = canSeeMoney(scope) ? patients : patients.map((p) => ({ ...p, sessionValue: 0 }));
+    return NextResponse.json(visibles);
   } catch {
     return NextResponse.json({ error: "DB error" }, { status: 500 });
   }
@@ -34,10 +36,14 @@ export async function POST(req: Request) {
     const body = await req.json();
     // La terapeuta a cargo es quien lo crea, salvo que se indique otra
     if (!canManageMoney(scope)) delete body.sessionValue;
+    const therapistEmail = String(body.therapistEmail || scope.email);
+    const extras = await extraTherapistsFor(scope, body.extraTherapists, therapistEmail);
+    if ("error" in extras) return NextResponse.json({ error: extras.error }, { status: 400 });
     const base = {
       ...body,
       ...ownerFields(scope),
-      therapistEmail: String(body.therapistEmail || scope.email),
+      therapistEmail,
+      extraTherapists: extras.list,
     };
 
     // El equipo de TOdo no pasa por facturación

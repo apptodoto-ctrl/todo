@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { randomBytes } from "crypto";
 import { sendEmail } from "@/lib/email";
 
 // Hora actual en Chile, como partes numéricas (el servidor corre en UTC)
@@ -84,6 +85,28 @@ function dateLine(when: Date, time: string): string {
     </div>`;
 }
 
+/** Clave del enlace de confirmación; se crea la primera vez que hace falta */
+async function ensureConfirmToken(apt: { id: number; confirmToken: string }): Promise<string> {
+  if (apt.confirmToken) return apt.confirmToken;
+  const token = randomBytes(18).toString("hex");
+  await prisma.appointment.update({ where: { id: apt.id }, data: { confirmToken: token } });
+  apt.confirmToken = token;
+  return token;
+}
+
+const CONFIRMABLE_TYPES = ["sesion", "evaluacion", "grupal"];
+
+/** Botón "Confirmar asistencia" para los correos a la familia */
+async function confirmButton(apt: { id: number; confirmToken: string; type: string; status: string }): Promise<string> {
+  if (!CONFIRMABLE_TYPES.includes(apt.type) || apt.status !== "agendada") return "";
+  const token = await ensureConfirmToken(apt);
+  const base = process.env.NEXTAUTH_URL || "https://app.todo-to.com";
+  return `<div style="text-align:center;margin:18px 0 6px;">
+      <a href="${base}/cita/${apt.id}?t=${token}" style="display:inline-block;background:#7c3aed;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;">Confirmar asistencia</a>
+      <p style="color:#94a3b8;font-size:12px;margin:8px 0 0;">Un clic y tu terapeuta sabe que van. Así no hace falta firmar en papel.</p>
+    </div>`;
+}
+
 /** Destinatarios de una cita: paciente y tutor (si tienen correo registrado) */
 async function patientRecipients(patientId: number | null): Promise<{ email: string; name: string }[]> {
   if (!patientId) return [];
@@ -118,6 +141,7 @@ export async function sendAppointmentCreatedNotice(appointmentId: number): Promi
   const ics = { filename: "sesion.ics", content: Buffer.from(buildICS(apt, tName)).toString("base64"), contentType: "text/calendar" };
 
   let delivered = 0;
+  const confirmar = recipients.length ? await confirmButton(apt) : "";
   for (const r of recipients) {
     try {
       await sendEmail(
@@ -128,6 +152,7 @@ export async function sendAppointmentCreatedNotice(appointmentId: number): Promi
           `<p style="color:#1e293b;margin:0 0 8px;">Hola ${r.name},</p>
            <p style="color:#475569;margin:0;">Quedó agendada tu ${label} de terapia ocupacional con <strong>${tName}</strong>:</p>
            ${dateLine(when, apt.time)}
+           ${confirmar}
            <p style="color:#475569;font-size:13px;margin:0;">Adjuntamos el evento para que lo agregues a tu calendario. Te enviaremos un recordatorio 24 horas y 4 horas antes.</p>
            <p style="color:#94a3b8;font-size:12px;margin:16px 0 0;">Si necesitas reagendar, responde a tu terapeuta.</p>`
         ),
@@ -264,6 +289,7 @@ export async function processAppointmentReminders(): Promise<{ sent: number; che
 
     try {
       // Paciente y tutor
+      const confirmar = recipients.length ? await confirmButton(apt) : "";
       for (const r of recipients) {
         await sendEmail(
           r.email,
@@ -273,6 +299,7 @@ export async function processAppointmentReminders(): Promise<{ sent: number; che
             `<p style="color:#1e293b;margin:0 0 8px;">Hola ${r.name},</p>
              <p style="color:#475569;margin:0;">Te recordamos tu ${typeLabel} de terapia ocupacional con <strong>${tName}</strong>:</p>
              ${dateLine(when, apt.time)}
+             ${confirmar}
              <p style="color:#94a3b8;font-size:12px;margin:0;">Si no puedes asistir, avisa con anticipación a tu terapeuta.</p>`
           )
         );

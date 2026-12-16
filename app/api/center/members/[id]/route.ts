@@ -4,6 +4,8 @@ import { cleanTags } from "@/lib/documents";
 import { unauthorized, forbidden, notFound } from "@/lib/apiAuth";
 import { getScope, parsePermissions, seatUsage } from "@/lib/center";
 import { parseSchedule } from "@/lib/schedule";
+import { sendInviteEmail } from "@/lib/centerInvites";
+import { randomBytes } from "crypto";
 
 type Params = Promise<{ id: string }>;
 
@@ -27,6 +29,20 @@ export async function PATCH(req: Request, { params }: { params: Params }) {
     }
 
     const body = await req.json();
+
+    // Mientras no acepte, se puede corregir el correo de la invitación (y se vuelve a enviar)
+    let nuevoCorreo: string | null = null;
+    if (body.email !== undefined && String(body.email).trim().toLowerCase() !== member.userEmail) {
+      if (member.joinedAt !== null) {
+        return NextResponse.json({ error: "Esta terapeuta ya entró con ese correo; no se puede cambiar." }, { status: 400 });
+      }
+      nuevoCorreo = String(body.email).trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nuevoCorreo)) return NextResponse.json({ error: "Escribe un correo válido" }, { status: 400 });
+      const ocupado = await prisma.centerMember.findFirst({ where: { userEmail: nuevoCorreo, active: true } });
+      if (ocupado) return NextResponse.json({ error: ocupado.centerId === scope.centerId ? "Ese correo ya está en tu equipo" : "Ese correo ya pertenece a otro Centro" }, { status: 409 });
+    }
+    const reenviar = body.resend === true || nuevoCorreo !== null;
+    const token = reenviar && member.joinedAt === null ? (member.inviteToken || randomBytes(24).toString("hex")) : member.inviteToken;
 
     // Reactivar necesita un cupo libre
     if (body.active === true && !member.active) {
@@ -61,6 +77,8 @@ export async function PATCH(req: Request, { params }: { params: Params }) {
       where: { id },
       data: {
         ...(body.name !== undefined ? { name: String(body.name).slice(0, 120) } : {}),
+        ...(nuevoCorreo ? { userEmail: nuevoCorreo } : {}),
+        ...(token !== member.inviteToken ? { inviteToken: token } : {}),
         ...(body.active !== undefined ? { active: body.active === true } : {}),
         ...(body.permissions !== undefined ? { permissions: parsePermissions(body.permissions) as never } : {}),
         ...(body.schedule !== undefined ? { schedule: parseSchedule(body.schedule) as never } : {}),
@@ -77,6 +95,11 @@ export async function PATCH(req: Request, { params }: { params: Params }) {
         ...(body.specialties !== undefined ? { specialties: cleanTags(body.specialties) } : {}),
       },
     });
+
+    if (reenviar && updated.joinedAt === null && updated.inviteToken) {
+      sendInviteEmail({ email: updated.userEmail, name: updated.name, centerName: scope.centerName, token: updated.inviteToken })
+        .catch((err) => console.error("[center] reenvío de invitación falló:", err));
+    }
 
     return NextResponse.json({ ...updated, permissions: parsePermissions(updated.permissions) });
   } catch (err) {

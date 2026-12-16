@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized, forbidden, notFound } from "@/lib/apiAuth";
 import { getScope, loadPatient, ownerFields } from "@/lib/center";
-import { canManageMoney } from "@/lib/center";
+import { canManageMoney, canSeeMoney } from "@/lib/center";
 import { packagesFor, absorbExistingSessions, today } from "@/lib/sessionPackages";
 
 export async function GET(req: NextRequest) {
@@ -10,6 +10,7 @@ export async function GET(req: NextRequest) {
   if (!scope) return unauthorized();
   try {
     const patientParam = req.nextUrl.searchParams.get("patientId");
+    if (!canSeeMoney(scope)) return NextResponse.json([]);
     const list = await packagesFor(scope, patientParam ? Number(patientParam) : undefined);
     return NextResponse.json(list);
   } catch (err) {

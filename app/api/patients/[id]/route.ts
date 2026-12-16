@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized, forbidden, notFound } from "@/lib/apiAuth";
 import { getScope, loadPatient, canManageMoney } from "@/lib/center";
+import { extraTherapistsFor } from "@/lib/patientTeam";
 
 type Params = Promise<{ id: string }>;
 
@@ -34,6 +35,16 @@ export async function PUT(req: Request, { params }: { params: Params }) {
         return NextResponse.json({ error: "Esa terapeuta no está activa en el Centro" }, { status: 400 });
       }
       body.therapist = destino.name || destino.userEmail;
+    }
+
+    // Especialistas adicionales: las define la Administradora
+    if (body.extraTherapists !== undefined) {
+      if (scope.centerId && !scope.isAdmin) delete body.extraTherapists;
+      else {
+        const extras = await extraTherapistsFor(scope, body.extraTherapists, String(body.therapistEmail || patient.therapistEmail));
+        if ("error" in extras) return NextResponse.json({ error: extras.error }, { status: 400 });
+        body.extraTherapists = extras.list;
+      }
     }
 
     const updated = await prisma.patient.update({ where: { id: Number(id) }, data: body });

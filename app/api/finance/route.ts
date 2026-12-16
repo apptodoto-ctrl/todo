@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized } from "@/lib/apiAuth";
-import { getScope, patientScope, billingEmail } from "@/lib/center";
+import { getScope, ownPatientsScope, billingEmail, canSeeMoney } from "@/lib/center";
 import { packagesFor } from "@/lib/sessionPackages";
 
 /**
@@ -12,6 +12,9 @@ import { packagesFor } from "@/lib/sessionPackages";
 export async function GET(req: NextRequest) {
   const scope = await getScope();
   if (!scope) return unauthorized();
+  if (!canSeeMoney(scope)) {
+    return NextResponse.json({ error: "La información financiera la ve la Administradora. Pídele el permiso si la necesitas.", code: "sin_finanzas" }, { status: 403 });
+  }
   try {
     const monthParam = req.nextUrl.searchParams.get("month"); // YYYY-MM
     const now = new Date();
@@ -20,7 +23,7 @@ export async function GET(req: NextRequest) {
     const [user, patients] = await Promise.all([
       prisma.user.findUnique({ where: { email: billingEmail(scope) }, select: { currency: true } }),
       prisma.patient.findMany({
-        where: patientScope(scope),
+        where: ownPatientsScope(scope),
         select: { id: true, name: true, sessionValue: true, status: true, initials: true, color: true },
       }),
     ]);

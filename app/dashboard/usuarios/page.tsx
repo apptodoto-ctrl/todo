@@ -21,6 +21,7 @@ interface Patient {
   prevision: string;
   coverageEntity: string;
   therapistEmail: string;
+  extraTherapists: string[];
   attendanceMode: string;
   homeAddress: string;
   school: string;
@@ -127,7 +128,7 @@ export default function UsuariosPage() {
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
   const [importDone, setImportDone] = useState<{ created: number; duplicates: number; withErrors: number; overLimit: number } | null>(null);
-  const [newPatient, setNewPatient] = useState({ name: "", age: 0, birthDate: "", guardian: "", guardianPhone: "", guardianEmail: "", prevision: "", coverageEntity: "", therapistEmail: "", attendanceMode: "centro", homeAddress: "", consultReason: "", sessionValue: 0, diagnosis: "", status: "activo", nextSession: "", nextSessionTime: "", phone: "", email: "", rut: "" });
+  const [newPatient, setNewPatient] = useState({ name: "", age: 0, birthDate: "", guardian: "", guardianPhone: "", guardianEmail: "", prevision: "", coverageEntity: "", therapistEmail: "", extraTherapists: [] as string[], attendanceMode: "centro", homeAddress: "", consultReason: "", sessionValue: 0, diagnosis: "", status: "activo", nextSession: "", nextSessionTime: "", phone: "", email: "", rut: "" });
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<number | null>(null);
   const [editPatient, setEditPatient] = useState<Patient | null>(null);
@@ -142,7 +143,7 @@ export default function UsuariosPage() {
   const [patientPackages, setPatientPackages] = useState<{ id: number; name: string; totalSessions: number; usedSessions: number; remaining: number; expiresAt: string; paid: boolean; status: string; expired: boolean; endingSoon: boolean }[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [showAddSession, setShowAddSession] = useState(false);
-  const [newSession, setNewSession] = useState({ date: "", notes: "", duration: 45, attended: true, paid: false });
+  const [newSession, setNewSession] = useState({ date: "", notes: "", duration: 45, attended: true, paid: false, value: "" });
 
   // Confirma de un toque una sesión que entró sola desde el calendario
   const confirmSession = async (s: SessionRecord, attended: boolean) => {
@@ -170,6 +171,9 @@ export default function UsuariosPage() {
   const [centerRole, setCenterRole] = useState("individual");
   // En un Centro, el dinero (valores, pagos, paquetes) lo maneja solo la Administradora
   const puedeDinero = centerRole !== "terapeuta";
+  // Ver dinero (valores, pagos, deudas): la terapeuta solo si la Administradora le dio el permiso
+  const [permisos, setPermisos] = useState<{ verFinanzas?: boolean }>({});
+  const veDinero = centerRole !== "terapeuta" || permisos.verFinanzas === true;
   // Documentos que la familia acepta en línea
   const [consentTemplates, setConsentTemplates] = useState<{ id: number; name: string; body: string }[]>([]);
   const [consents, setConsents] = useState<{ id: number; title: string; sentTo: string; sentAt: string; acceptedAt: string | null; acceptedName: string; documentId: number | null }[]>([]);
@@ -206,7 +210,7 @@ export default function UsuariosPage() {
     fetch("/api/users/me").then((r) => r.json()).then((u) => { if (u?.currency) setCurrency(u.currency); if (u?.country) setCountry(u.country); }).catch(() => {});
     fetch("/api/forms/templates").then((r) => r.json()).then((d) => setTemplates(Array.isArray(d) ? d : [])).catch(() => {});
     fetch("/api/center/therapists").then((r) => r.json()).then((d) => setTherapists(Array.isArray(d) ? d : [])).catch(() => {});
-    fetch("/api/center").then((r) => r.json()).then((d) => { if (d?.role) setCenterRole(d.role); }).catch(() => {});
+    fetch("/api/center").then((r) => r.json()).then((d) => { if (d?.role) setCenterRole(d.role); if (d?.permissions) setPermisos(d.permissions); }).catch(() => {});
     fetch("/api/consents/templates").then((r) => r.json()).then((d) => setConsentTemplates(Array.isArray(d) ? d : [])).catch(() => {});
     // Las citas agendadas alimentan "Próxima sesión" y "Próximas sesiones" del perfil
     fetch("/api/appointments").then((r) => r.json()).then((d) => setAppointments(Array.isArray(d) ? d : [])).catch(() => {});
@@ -371,14 +375,14 @@ export default function UsuariosPage() {
     const res = await fetch(`/api/patients/${selectedPatient.id}/sessions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...newSession, therapist: currentUserName, createdBy: currentUserEmail }),
+      body: JSON.stringify({ ...newSession, value: newSession.value === "" ? undefined : Number(newSession.value), therapist: currentUserName, createdBy: currentUserEmail }),
     });
     if (res.ok) {
       const record = await res.json();
       setSessionRecords((prev) => [record, ...prev].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id));
       setPatients((prev) => prev.map((p) => (p.id === selectedPatient.id ? { ...p, sessions: record.sessions } : p)));
       setSelectedPatient((prev) => (prev ? { ...prev, sessions: record.sessions } : prev));
-      setNewSession({ date: "", notes: "", duration: 45, attended: true, paid: false });
+      setNewSession({ date: "", notes: "", duration: 45, attended: true, paid: false, value: "" });
       setShowAddSession(false);
     }
     setSavingSession(false);
@@ -425,6 +429,7 @@ export default function UsuariosPage() {
     setValueEdit(null);
     patchSession(s, { value: v });
   };
+  const paqueteVigente = patientPackages.some((pk) => pk.status === "activo" && !pk.expired);
   const montoDe = (s: SessionRecord) => (s.value !== null && s.value !== undefined ? s.value : selectedPatient?.sessionValue || 0);
 
   const toggleSessionPaid = async (s: SessionRecord) => {
@@ -660,7 +665,7 @@ export default function UsuariosPage() {
     if (res.ok) {
       const patient = await res.json();
       setPatients((prev) => [...prev, patient]);
-      setNewPatient({ name: "", age: 0, birthDate: "", guardian: "", guardianPhone: "", guardianEmail: "", prevision: "", coverageEntity: "", therapistEmail: "", attendanceMode: "centro", homeAddress: "", consultReason: "", sessionValue: 0, diagnosis: "", status: "activo", nextSession: "", nextSessionTime: "", phone: "", email: "", rut: "" });
+      setNewPatient({ name: "", age: 0, birthDate: "", guardian: "", guardianPhone: "", guardianEmail: "", prevision: "", coverageEntity: "", therapistEmail: "", extraTherapists: [] as string[], attendanceMode: "centro", homeAddress: "", consultReason: "", sessionValue: 0, diagnosis: "", status: "activo", nextSession: "", nextSessionTime: "", phone: "", email: "", rut: "" });
       setShowNewPatient(false);
       setFilter("todos");
     } else {
@@ -679,7 +684,7 @@ export default function UsuariosPage() {
   };
 
   const openEdit = (p: Patient) => {
-    setEditForm({ name: p.name, age: p.age, birthDate: p.birthDate, guardian: p.guardian, guardianPhone: p.guardianPhone, guardianEmail: p.guardianEmail, prevision: p.prevision, coverageEntity: p.coverageEntity, consultReason: p.consultReason, sessionValue: p.sessionValue, therapistEmail: p.therapistEmail, attendanceMode: p.attendanceMode, homeAddress: p.homeAddress, diagnosis: p.diagnosis, status: p.status, nextSession: p.nextSession, nextSessionTime: p.nextSessionTime, phone: p.phone, email: p.email, rut: p.rut });
+    setEditForm({ name: p.name, age: p.age, birthDate: p.birthDate, extraTherapists: p.extraTherapists ?? [], guardian: p.guardian, guardianPhone: p.guardianPhone, guardianEmail: p.guardianEmail, prevision: p.prevision, coverageEntity: p.coverageEntity, consultReason: p.consultReason, sessionValue: p.sessionValue, therapistEmail: p.therapistEmail, attendanceMode: p.attendanceMode, homeAddress: p.homeAddress, diagnosis: p.diagnosis, status: p.status, nextSession: p.nextSession, nextSessionTime: p.nextSessionTime, phone: p.phone, email: p.email, rut: p.rut });
     setEditPatient(p);
     setMenuOpenId(null);
   };
@@ -705,7 +710,7 @@ export default function UsuariosPage() {
         p.name.toLowerCase().includes(search.toLowerCase()) ||
         p.diagnosis.toLowerCase().includes(search.toLowerCase());
       const matchFilter = filter === "todos" || p.status === filter;
-      const matchTherapist = therapistFilter === "todas" || p.therapistEmail === therapistFilter;
+      const matchTherapist = therapistFilter === "todas" || p.therapistEmail === therapistFilter || (p.extraTherapists ?? []).includes(therapistFilter);
       return matchSearch && matchFilter && matchTherapist;
     })
     // Orden alfabético: es como las terapeutas buscan a sus usuarios
@@ -830,7 +835,7 @@ export default function UsuariosPage() {
               </div>
 
               <div className="space-y-2 mb-4">
-                {(debtByPatient[p.id]?.unpaidCount ?? 0) > 0 && (
+                {veDinero && (debtByPatient[p.id]?.unpaidCount ?? 0) > 0 && (
                   <div className="flex items-center gap-2 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5">
                     <DollarSign className="w-3.5 h-3.5 shrink-0" />
                     <span>Debe {formatMoney(debtByPatient[p.id].unpaidAmount, currency)} · {debtByPatient[p.id].unpaidCount} {debtByPatient[p.id].unpaidCount === 1 ? "sesión" : "sesiones"}</span>
@@ -849,7 +854,7 @@ export default function UsuariosPage() {
                     </span>
                   )}
                   {centerRole === "administradora" && therapists.length > 1 && (
-                    <span className="text-[11px] text-slate-400">· {therapists.find((t) => t.email === p.therapistEmail)?.name ?? "sin terapeuta"}</span>
+                    <span className="text-[11px] text-slate-400">· {therapists.find((t) => t.email === p.therapistEmail)?.name ?? "sin terapeuta"}{(p.extraTherapists ?? []).length > 0 ? ` + ${(p.extraTherapists ?? []).map((e) => therapists.find((t) => t.email === e)?.name ?? e).join(", ")}` : ""}</span>
                   )}
                 </div>
               </div>
@@ -934,6 +939,23 @@ export default function UsuariosPage() {
                   ))}
                 </select>
                 <p className="text-[11px] text-slate-400 mt-1.5">Al cambiarla, todo el historial del paciente se va con él.</p>
+                {therapists.length > 1 && (
+                  <div className="mt-3">
+                    <label className="text-sm font-semibold text-slate-700 block mb-1.5">Especialistas adicionales</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {therapists.filter((t) => t.email !== (editForm.therapistEmail || "")).map((t) => {
+                        const on = (editForm.extraTherapists ?? []).includes(t.email);
+                        return (
+                          <button key={t.email} type="button" onClick={() => setEditForm({ ...editForm, extraTherapists: on ? (editForm.extraTherapists ?? []).filter((x) => x !== t.email) : [...(editForm.extraTherapists ?? []), t.email] })}
+                            className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${on ? "bg-violet-600 border-violet-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-violet-300"}`}>
+                            {t.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1.5">También ven la ficha y pueden agendar y registrar sesiones; la terapeuta a cargo sigue siendo la responsable.</p>
+                  </div>
+                )}
               </div>
             )}
             <div className="grid grid-cols-2 gap-3 mb-4">
@@ -999,7 +1021,7 @@ export default function UsuariosPage() {
             </div>
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label className="text-sm font-semibold text-slate-700">Valor sesión</label>
+                <label className="text-sm font-semibold text-slate-700">Valor por defecto por sesión</label>
                 <div className="flex items-center gap-1.5">
                   {currencySaved && <span className="text-[11px] font-semibold text-emerald-600">Moneda guardada</span>}
                   <select
@@ -1015,7 +1037,7 @@ export default function UsuariosPage() {
                 </div>
               </div>
               <input type="number" min={0} value={editForm.sessionValue || ""} disabled={!puedeDinero} onChange={(e) => setEditForm({ ...editForm, sessionValue: parseInt(e.target.value) || 0 })} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all disabled:bg-slate-50 disabled:text-slate-400" />
-              <p className="text-[11px] text-slate-400 mt-1.5">{puedeDinero ? `${CURRENCY_LABELS[currency]} · es la moneda de toda tu consulta` : "El valor lo define la Administradora del Centro"}</p>
+              <p className="text-[11px] text-slate-400 mt-1.5">{puedeDinero ? `${CURRENCY_LABELS[currency]} · se usa cuando una sesión no trae su propio valor; cada sesión puede llevar el suyo` : "El valor lo define la Administradora del Centro"}</p>
             </div>
           </div>
           <div>
@@ -1126,13 +1148,13 @@ export default function UsuariosPage() {
                     <p className={`text-lg font-bold ${adherencia >= 80 ? "text-emerald-600" : adherencia >= 50 ? "text-amber-600" : "text-rose-600"}`}>{adherencia}%</p>
                     <p className="text-[11px] text-slate-400">{asistidas} de {sessionRecords.length} sesiones</p>
                   </div>
-                  <div className={`rounded-xl p-3 ${pendientesPago === 0 ? "bg-emerald-50" : "bg-amber-50"}`}>
+                  {veDinero && <div className={`rounded-xl p-3 ${pendientesPago === 0 ? "bg-emerald-50" : "bg-amber-50"}`}>
                     <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Pagos</span>
                     <p className={`text-lg font-bold ${pendientesPago === 0 ? "text-emerald-600" : "text-amber-600"}`}>
                       {pendientesPago === 0 ? "Al día" : `${pendientesPago} pendiente${pendientesPago > 1 ? "s" : ""}`}
                     </p>
                     {valor > 0 && pendientesPago > 0 && <p className="text-[11px] text-slate-400">{formatMoney(pendientesPago * valor, currency)} por cobrar</p>}
-                  </div>
+                  </div>}
                 </div>
               );
             })()}
@@ -1426,7 +1448,7 @@ export default function UsuariosPage() {
                   </button>
                 )}
                 <button
-                  onClick={() => { setShowAddSession(!showAddSession); setNewSession({ date: new Date().toISOString().slice(0, 10), notes: "", duration: 45, attended: true, paid: false }); }}
+                  onClick={() => { setShowAddSession(!showAddSession); setNewSession({ date: new Date().toISOString().slice(0, 10), notes: "", duration: 45, attended: true, paid: false, value: paqueteVigente || !puedeDinero ? "" : String(selectedPatient?.sessionValue || "") }); }}
                   className="flex items-center gap-1 text-xs font-semibold text-violet-600 hover:text-violet-700 bg-violet-50 hover:bg-violet-100 px-2.5 py-1.5 rounded-lg transition-all"
                 >
                   <Plus className="w-3.5 h-3.5" /> Registrar sesión
@@ -1452,6 +1474,14 @@ export default function UsuariosPage() {
                       </select>
                     </div>
                   </div>
+                  {puedeDinero && (paqueteVigente ? (
+                    <p className="text-[11px] text-violet-800 bg-violet-50 border border-violet-100 rounded-lg px-2.5 py-1.5">Se descuenta del paquete vigente: no lleva valor propio.</p>
+                  ) : (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">Valor de esta sesión ({currency})</label>
+                      <input type="number" min={0} value={newSession.value} onChange={(e) => setNewSession({ ...newSession, value: e.target.value })} placeholder="Cada especialidad pone el suyo" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
+                    </div>
+                  ))}
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">Notas de evolución</label>
                     <textarea value={newSession.notes} onChange={(e) => setNewSession({ ...newSession, notes: e.target.value })} rows={3} placeholder="Qué se trabajó, avances, observaciones..." className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all resize-none" />
@@ -1528,12 +1558,12 @@ export default function UsuariosPage() {
                           {!s.confirmed && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-700">Pendiente: confirmar asistencia, pago y evolución</span>}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {s.attended && (
+                          {s.attended && veDinero && (
                             <button onClick={() => { if (puedeDinero) toggleSessionPaid(s); }} disabled={!puedeDinero} className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-0.5 disabled:cursor-default ${s.paid ? "bg-emerald-100 text-emerald-600" : `bg-amber-100 text-amber-600 ${puedeDinero ? "hover:bg-amber-200" : ""}`}`} title={!puedeDinero ? "Los pagos los registra la Administradora" : s.paid ? "Marcar como no pagada" : "Marcar como pagada"}>
                               <DollarSign className="w-2.5 h-2.5" /> {s.paid ? "Pagada" : "Pendiente"}
                             </button>
                           )}
-                          {s.attended && (
+                          {s.attended && veDinero && (
                             valueEdit?.id === s.id ? (
                               <input
                                 autoFocus
@@ -1686,6 +1716,18 @@ export default function UsuariosPage() {
                     <option key={t.email} value={t.email}>{t.name}</option>
                   ))}
                 </select>
+                <label className="text-sm font-semibold text-slate-700 block mt-3 mb-1.5">Especialistas adicionales</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {therapists.filter((t) => t.email !== (newPatient.therapistEmail || currentUserEmail)).map((t) => {
+                    const on = newPatient.extraTherapists.includes(t.email);
+                    return (
+                      <button key={t.email} type="button" onClick={() => setNewPatient({ ...newPatient, extraTherapists: on ? newPatient.extraTherapists.filter((x) => x !== t.email) : [...newPatient.extraTherapists, t.email] })}
+                        className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${on ? "bg-violet-600 border-violet-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-violet-300"}`}>
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
             <div className="grid grid-cols-2 gap-3 mb-4">
@@ -1759,7 +1801,7 @@ export default function UsuariosPage() {
             </div>
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label className="text-sm font-semibold text-slate-700">Valor sesión</label>
+                <label className="text-sm font-semibold text-slate-700">Valor por defecto por sesión</label>
                 <div className="flex items-center gap-1.5">
                   {currencySaved && <span className="text-[11px] font-semibold text-emerald-600">Moneda guardada</span>}
                   <select
@@ -1775,7 +1817,7 @@ export default function UsuariosPage() {
                 </div>
               </div>
               <input type="number" min={0} value={newPatient.sessionValue || ""} disabled={!puedeDinero} onChange={(e) => setNewPatient({ ...newPatient, sessionValue: parseInt(e.target.value) || 0 })} placeholder={puedeDinero ? "Ej. 35000" : "Lo define la Administradora"} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all disabled:bg-slate-50 disabled:text-slate-400" />
-              <p className="text-[11px] text-slate-400 mt-1.5">{puedeDinero ? `${CURRENCY_LABELS[currency]} · es la moneda de toda tu consulta` : "El valor lo define la Administradora del Centro"}</p>
+              <p className="text-[11px] text-slate-400 mt-1.5">{puedeDinero ? `${CURRENCY_LABELS[currency]} · se usa cuando una sesión no trae su propio valor; cada sesión puede llevar el suyo` : "El valor lo define la Administradora del Centro"}</p>
             </div>
           </div>
           <div>

@@ -78,7 +78,7 @@ export default function CalendarioPage() {
   const [repeatWeeks, setRepeatWeeks] = useState(0);
   // Serie con varios días/horas por semana (ej. martes 17:00 y jueves 15:00)
   const [extraSlots, setExtraSlots] = useState<{ weekday: number; time: string }[]>([]);
-  const [patients, setPatients] = useState<{ id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number; therapistEmail?: string }[]>([]);
+  const [patients, setPatients] = useState<{ id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number; therapistEmail?: string; extraTherapists?: string[] }[]>([]);
   // La Administradora agenda para una terapeuta concreta; los usuarios se filtran por ella
   const [newTherapist, setNewTherapist] = useState("");
   // Paquetes vigentes: una sesión con paquete no lleva valor propio
@@ -95,20 +95,22 @@ export default function CalendarioPage() {
   // Agenda del Centro: la Administradora puede mirar la de cada terapeuta
   const [therapists, setTherapists] = useState<{ email: string; name: string; role: string }[]>([]);
   const [centerRole, setCenterRole] = useState("individual");
+  const [verFinanzas, setVerFinanzas] = useState(false);
+  const veDinero = centerRole !== "terapeuta" || verFinanzas;
   const [therapistFilter, setTherapistFilter] = useState("todas");
   const { email: currentUserEmail } = useCurrentUser();
 
   useEffect(() => {
     fetch("/api/users/me").then((r) => r.json()).then((u) => { if (u?.currency) setCurrency(u.currency); }).catch(() => {});
     fetch("/api/center/therapists").then((r) => r.json()).then((d) => setTherapists(Array.isArray(d) ? d : [])).catch(() => {});
-    fetch("/api/center").then((r) => r.json()).then((d) => { if (d?.role) setCenterRole(d.role); }).catch(() => {});
+    fetch("/api/center").then((r) => r.json()).then((d) => { if (d?.role) setCenterRole(d.role); if (d?.permissions?.verFinanzas === true) setVerFinanzas(true); }).catch(() => {});
   }, []);
 
   useEffect(() => {
     if (!currentUserEmail) return;
     fetch(`/api/patients?createdBy=${encodeURIComponent(currentUserEmail)}`)
       .then((r) => r.json())
-      .then((data) => setPatients(Array.isArray(data) ? data.map((p: { id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number; therapistEmail?: string }) => ({ id: p.id, name: p.name, phone: p.phone, guardianPhone: p.guardianPhone, sessionValue: p.sessionValue, therapistEmail: p.therapistEmail })) : []))
+      .then((data) => setPatients(Array.isArray(data) ? data.map((p: { id: number; name: string; phone?: string; guardianPhone?: string; sessionValue?: number; therapistEmail?: string; extraTherapists?: string[] }) => ({ id: p.id, name: p.name, phone: p.phone, guardianPhone: p.guardianPhone, sessionValue: p.sessionValue, therapistEmail: p.therapistEmail, extraTherapists: p.extraTherapists ?? [] })) : []))
       .catch(() => {});
     fetch("/api/packages").then((r) => r.json()).then((d) => setPackages(Array.isArray(d) ? d : [])).catch(() => {});
   }, [currentUserEmail]);
@@ -138,7 +140,7 @@ export default function CalendarioPage() {
   }, [currentUserEmail]);
 
   const esAdminCentro = centerRole === "administradora" && therapists.length > 1;
-  const pacientesVisibles = esAdminCentro && newTherapist ? patients.filter((p) => p.therapistEmail === newTherapist) : patients;
+  const pacientesVisibles = esAdminCentro && newTherapist ? patients.filter((p) => p.therapistEmail === newTherapist || (p.extraTherapists ?? []).includes(newTherapist)) : patients;
   const paqueteActivo = newEvent.patientId ? packages.find((pk) => pk.patientId === newEvent.patientId && pk.status === "activo" && !pk.expired) : undefined;
 
   // Día de la semana de la primera cita: siempre forma parte de la serie
@@ -366,7 +368,7 @@ export default function CalendarioPage() {
             >
               <option value="todas">Agenda de todo el Centro</option>
               {therapists.map((t) => (
-                <option key={t.email} value={t.email}>{t.name}</option>
+                <option key={t.email} value={t.email}>{t.email === currentUserEmail ? `Mi agenda (${t.name})` : t.name}</option>
               ))}
             </select>
           </div>
@@ -698,7 +700,7 @@ export default function CalendarioPage() {
                 <option value={90}>1 hora 30</option>
               </select>
             </div>
-            {centerRole !== "terapeuta" && (
+            {veDinero && (
               <div>
                 <label className="text-sm font-semibold text-slate-700 block mb-1.5">Valor de esta sesión <span className="font-normal text-slate-400">({currency})</span></label>
                 <input type="number" min={0} value={editEventForm.value} onChange={(e) => setEditEventForm({ ...editEventForm, value: e.target.value })} placeholder="Vacío = valor del usuario" className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all" />
@@ -808,12 +810,12 @@ export default function CalendarioPage() {
               <option value={90}>1 hora 30</option>
             </select>
           </div>
-          {centerRole !== "terapeuta" && paqueteActivo && (
+          {veDinero && paqueteActivo && (
             <div className="bg-violet-50 border border-violet-100 rounded-xl px-3 py-2.5 text-xs text-violet-800">
               <strong>Se descuenta del paquete «{paqueteActivo.name}»</strong> (quedan {paqueteActivo.remaining}). No lleva valor propio: el paquete ya tiene su precio y el cobro no se duplica.
             </div>
           )}
-          {centerRole !== "terapeuta" && !paqueteActivo && <div>
+          {veDinero && !paqueteActivo && <div>
             <label className="text-sm font-semibold text-slate-700 block mb-1.5">
               Valor de esta sesión <span className="font-normal text-slate-400">({currency})</span>
             </label>

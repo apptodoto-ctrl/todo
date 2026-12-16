@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized, forbidden } from "@/lib/apiAuth";
-import { getScope } from "@/lib/center";
+import { getScope, canSeeMoney } from "@/lib/center";
 import { payrollFor } from "@/lib/centerPayroll";
 
 /**
@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
   const scope = await getScope();
   if (!scope) return unauthorized();
   if (!scope.centerId) return forbidden();
+  if (!canSeeMoney(scope)) return forbidden();
 
   const now = new Date();
   const month = req.nextUrl.searchParams.get("month") || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;

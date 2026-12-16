@@ -62,6 +62,7 @@ export default function FacturacionPage() {
   const now = new Date();
   const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
   const [data, setData] = useState<Finance | null>(null);
+  const [sinPermiso, setSinPermiso] = useState(false);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"todos" | "deuda">("todos");
   const [showNewPackage, setShowNewPackage] = useState(false);
@@ -143,6 +144,7 @@ export default function FacturacionPage() {
     try {
       const res = await fetch(`/api/finance?month=${m}`);
       if (res.ok) setData(await res.json());
+      else if (res.status === 403) setSinPermiso(true);
     } finally {
       setLoading(false);
     }
@@ -299,6 +301,15 @@ export default function FacturacionPage() {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 animate-pulse" />
+      </div>
+    );
+  }
+  if (sinPermiso) {
+    return (
+      <div className="max-w-xl mx-auto bg-white rounded-2xl border border-slate-200/60 p-8 text-center">
+        <Wallet className="w-10 h-10 mx-auto mb-3 text-slate-200" />
+        <h2 className="font-bold text-slate-700">La información financiera la maneja la Administradora</h2>
+        <p className="text-sm text-slate-500 mt-1.5">Si necesitas ver los valores y pagos de tus usuarios, pídele que active el permiso «Ver la información financiera de sus pacientes» en Mi equipo.</p>
       </div>
     );
   }

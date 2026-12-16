@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { unauthorized } from "@/lib/apiAuth";
-import { getScope, agendaScope, ownerFields, patientScope, canManageMoney } from "@/lib/center";
+import { getScope, agendaScope, ownerFields, patientScope, canManageMoney, canSeeMoney } from "@/lib/center";
 import { sendAppointmentCreatedNotice, notifyTherapistOfAppointment } from "@/lib/appointmentReminders";
-import { randomUUID } from "crypto";
+import { randomUUID, randomBytes } from "crypto";
 import { seriesOccurrences } from "@/lib/appointmentSeries";
 import { findPatientByName } from "@/lib/patientMatch";
 import { parseSchedule, fitsSchedule } from "@/lib/schedule";
@@ -16,7 +16,10 @@ export async function GET() {
       where: agendaScope(scope),
       orderBy: [{ date: "asc" }, { time: "asc" }],
     });
-    return NextResponse.json(appointments);
+    // Sin permiso financiero, el valor y el pago no salen de la API
+    // La clave de confirmación es solo para el correo de la familia; nunca sale a la pantalla
+    const visibles = appointments.map((a) => (canSeeMoney(scope) ? { ...a, confirmToken: "" } : { ...a, value: null, paid: false, confirmToken: "" }));
+    return NextResponse.json(visibles);
   } catch {
     return NextResponse.json({ error: "DB error" }, { status: 500 });
   }
@@ -179,12 +182,12 @@ export async function POST(req: Request) {
 
     const [first, ...others] = occurrences;
     const appointment = await prisma.appointment.create({
-      data: { ...base, date: first.date, time: first.time },
+      data: { ...base, date: first.date, time: first.time, confirmToken: randomBytes(18).toString("hex") },
     });
 
     const extra = [];
     for (const occ of others) {
-      extra.push(await prisma.appointment.create({ data: { ...base, date: occ.date, time: occ.time } }));
+      extra.push(await prisma.appointment.create({ data: { ...base, date: occ.date, time: occ.time, confirmToken: randomBytes(18).toString("hex") } }));
     }
 
     // Aviso inmediato al paciente y al tutor (no debe bloquear la creación de la cita)
